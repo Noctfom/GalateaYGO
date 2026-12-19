@@ -33,6 +33,7 @@ npm run build:demo
 ## 当前功能
 
 - 首页、模型广场、模型详情与版本浏览
+- Galatea Play 的[中文下载页](src/pages/%5Blang%5D/play.astro)和英文下载页，提供开局指南和实机截图
 - 中文和英文页面
 - 本地搜索与筛选，以及模型使用说明
 - 独立的版本化模型清单
@@ -43,6 +44,14 @@ npm run build:demo
 当前版本为 0.3.0。社区仓库为 [Noctfom/GalateaYGO](https://github.com/Noctfom/GalateaYGO)，作者生成投稿资料后复制 JSON 并前往 GitHub 确认提交。网站不代作者创建 Issue，也不运行模型推理或自动安装本地客户端
 
 首页使用项目维护者提供的游戏王卡图：左侧为卡背，DM 和自奏各从五张候选图中随机显示一张。网页每次打开只加载选中的图片，不轮播；素材来源与权利说明见第三方来源文档
+
+## Galatea Play 桌面版
+
+通过主导航的 **客户端下载** 打开 `/zh/play/` 或 `/en/play/`。只在打开下载页或点击重新查询时，浏览器才为 Play 查询 [Noctfom/GalateaYGO 的公开发布记录](https://github.com/Noctfom/GalateaYGO/releases)。下载链接直接指向 GitHub，官网不保存程序、模型、卡组或录像。页面内的三张预览图来自 Play 实机界面，构建时由 Astro 输出为 WebP。
+
+正式发布使用 `play-vX.Y.Z` 标签和唯一的 `Galatea-Play-X.Y.Z-win-x64.zip` 附件。比如标签 `play-v0.7.0` 对应 `Galatea-Play-0.7.0-win-x64.zip`。只上传正式便携包，保留 Play 源码和带 `-local` 的联调包在开发机。GitHub 自动生成的源码归档来自本网站仓库。发布软件无需修改模型注册表或重新部署网站。
+
+[版本选择逻辑](src/lib/play.ts) 按数字比较正式版，跳过草稿、预发布、其他产品、非官方地址和超过 512 MiB 的附件。没有匹配版本时显示待发布，无法访问 GitHub 时显示重试入口。最新匹配包缺少 GitHub 的 SHA-256 时仅显示版本页入口，不提供直链。发布后对照网页中的文件名、显示大小和摘要，确认与本地正式包相符。
 
 ## 目录数据
 

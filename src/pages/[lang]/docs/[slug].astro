@@ -33,6 +33,7 @@ const nextGuide = guides[(guideIndex + 1) % guides.length];
           <p class="article-summary">{guide.summary[lang]}</p>
         </header>
         {guide.sections.map((section, index) => <section id={`section-${index + 1}`}><h2>{section.title[lang]}</h2><p>{section.body[lang]}</p></section>)}
+        {guide.slug==='getting-started' && <a class="text-link" href={path(lang,'play')}>{t(lang,'获取 Galatea Play 与开局指南','Get Galatea Play and set up a duel')}<Icon name="arrow" size={16}/></a>}
         <a class="next-guide" href={path(lang, `docs/${nextGuide.slug}`)}>
           <span><small>{t(lang, '继续阅读', 'CONTINUE READING')}</small><strong>{nextGuide.title[lang]}</strong></span><Icon name="arrow" size={20}/>
         </a>

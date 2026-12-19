@@ -14,8 +14,8 @@ export const guides: Guide[] = [
     slug: 'getting-started',
     title: { zh: '从找到模型，到开始第一场对局', en: 'From finding a model to your first duel' },
     summary: {
-      zh: '认识 GalateaYGO、Core 和 Link，按自己的用途找到合适的入口',
-      en: 'Understand GalateaYGO, Core and Link, then choose the right starting point.',
+      zh: '了解如何用 Galatea Play 开局，以及怎样选择和下载模型',
+      en: 'Set up Galatea Play and learn how to choose and download a model.',
     },
     category: { zh: '快速开始', en: 'Getting started' },
     readMinutes: 3,
@@ -23,8 +23,8 @@ export const guides: Guide[] = [
       {
         title: { zh: '先确定你想做什么', en: 'Start with your goal' },
         body: {
-          zh: 'GalateaYGO 帮你发现模型、阅读说明和找到下载来源。Galatea-Core 提供训练、测试、模型打包及本地回放等功能；Galatea-Link 负责客户端侧的模型接入。网页本身不运行决斗模型，也不会自动修改你的本地配置。',
-          en: 'GalateaYGO helps you discover models, read their documentation and find download sources. Galatea-Core provides training, evaluation, packaging and local replay tools. Galatea-Link handles client-side model integration. This website does not run duel models or change your local configuration.',
+          zh: '想和 AI 对战，可以在 Windows 上用 Galatea Play 连接 MDPro3。只想观战时，在 Play 的联机大厅加入允许观战的房间即可。Galatea Link 提供模型接入和联机服务，Galatea Core 用于训练、测试和打包模型。',
+          en: 'On Windows, use Galatea Play to duel an AI in MDPro3 or join a server room as a spectator. Galatea Link handles model integration and online play. Use Galatea Core for training, evaluation and packaging.',
         },
       },
       {
@@ -37,8 +37,8 @@ export const guides: Guide[] = [
       {
         title: { zh: '从发布者的来源下载', en: 'Download from the publisher’s source' },
         body: {
-          zh: '下载入口会带你前往发布者提供的文件来源。保留完整文件名和配套文件，下载完成后可将 SHA256 与发布清单对照。使用 GKG 包时，按本机 Core 或 Link 的导入说明操作，最终兼容检查以客户端读取结果为准。',
-          en: 'Download links lead to files hosted by the publisher. Keep the complete filenames and companion files, and compare the downloaded file’s SHA256 with the release record. For GKG packages, follow your installed Core or Link import instructions. The client’s import checks determine actual compatibility.',
+          zh: '下载入口会带你前往发布者提供的文件来源。保留完整文件名和配套文件，下载完成后可将 SHA256 与发布清单对照。在 Play 的模型库中导入包含 V4 ONNX 的 GKG 4 或 5 包，再检查兼容性。仅含训练权重的包需要作者另行导出 ONNX。',
+          en: 'Download links lead to files hosted by the publisher. Keep the complete filenames and companion files, and compare the downloaded file’s SHA256 with the release record. In Play, import a GKG 4 or 5 package with V4 ONNX into the model library and check compatibility. For packages with only training weights, ask the author for an ONNX export.',
         },
       },
       {

@@ -1,0 +1,260 @@
+---
+import { Image } from 'astro:assets';
+import Layout from '../../layouts/Layout.astro';
+import Icon from '../../components/Icon.astro';
+import { path, text as t, type Lang } from '../../lib/catalog';
+import { releases } from '../../lib/play';
+import duel from '../../assets/play/duel.png';
+import replay from '../../assets/play/replay.png';
+import series from '../../assets/play/series.png';
+
+export function getStaticPaths() {
+  return ['zh', 'en'].map(lang => ({ params: { lang } }));
+}
+const lang = Astro.params.lang as Lang;
+const zh = lang === 'zh';
+const screens = [
+  { image: duel, label: t(lang, '人机对战', 'Play a duel'),
+    alt: t(lang, '对战大厅中，玩家使用地机，AI 使用白龙，双方卡组已通过预检', 'Play lobby with two decks ready for a local duel') },
+  { image: replay, label: t(lang, '场面回放', 'Replay'),
+    alt: t(lang, '在第 2 回合暂停回放，展开 AI A 的开局构筑', 'A replay paused on turn two with AI A’s starting deck open') },
+  { image: series, label: t(lang, '连续竞技', 'Match results'),
+    alt: t(lang, '地机对阵白龙，两局一胜一负，分列先攻与后攻战绩', 'Two AI duels, one win and one loss, grouped by turn order') },
+];
+---
+<Layout lang={lang} active="play" title="Galatea Play" description={t(lang,'在 Windows 上和 AI 打一局。使用 MDPro3 操作，观看 AI 竞技并回看公开场面。','Play an AI opponent in MDPro3 on Windows, watch models compete and review duels.')}>
+  <div class="container">
+    <section class="play-hero">
+      <div class="intro">
+        <div class="platform">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M0 0h7.4v7.4H0zm8.6 0H16v7.4H8.6zM0 8.6h7.4V16H0zm8.6 0H16V16H8.6z"/></svg>
+          Windows 10 / 11 <span>·</span> x64 <span>·</span> {t(lang,'便携版','Portable')}
+        </div>
+        <h1>Galatea <em>Play</em></h1>
+        <p class="pitch">{t(lang,'选好卡组，和 AI 打一局。','Pick your deck. Duel an AI.')}</p>
+        <p class="about">{t(lang,'Play 帮你建房、连接 AI 并启动 MDPro3。打完可以逐步回看，也能让两个模型连续对战，比较先后手战绩。','Play sets up the room, connects your AI opponent and opens MDPro3. Replay the duel or pit two models against each other and compare results by turn order.')}</p>
+        <div id="release" data-state="loading">
+          <div class="status-line" role="status" aria-live="polite" aria-atomic="true">
+            <i aria-hidden="true"></i>
+            <span id="status">{t(lang,'正在查询正式版…','Checking for a release…')}</span>
+          </div>
+          <div class="actions">
+            <a class="button button-primary" id="download" hidden rel="noopener noreferrer"><Icon name="download" size={18}/>{t(lang,'下载 Windows 版','Download for Windows')}</a>
+            <a class="button button-primary" id="guide" href="#start">{t(lang,'开局前的准备','Getting started')}<Icon name="arrow" size={17}/></a>
+            <button class="text-link" id="retry" hidden>{t(lang,'重新查询','Try again')}</button>
+            <a class="text-link" id="releases" href={releases} target="_blank" rel="noopener noreferrer">GitHub Releases <Icon name="external" size={13}/></a>
+          </div>
+          <details id="hash" hidden>
+            <summary>{t(lang,'文件名与 SHA-256 校验值','Filename and SHA-256')}</summary>
+            <span id="filename"></span><code id="digest"></code>
+            <button type="button" data-copy="" class="text-link"><Icon name="copy" size={14}/>{t(lang,'复制校验值','Copy checksum')}</button>
+          </details>
+          <noscript><style>#release .status-line{display:none}</style><p>{t(lang,'请到 GitHub Releases 查看正式版。','Check GitHub Releases for availability.')}</p></noscript>
+        </div>
+      </div>
+
+      <div class="gallery" role="group" aria-label={t(lang,'Play 界面预览','Play screenshots')}>
+        <div class="frames">
+          {screens.map(({ image, alt }, i) => (
+            <button class="screen" hidden={i !== 0} aria-label={t(lang,'放大查看','Enlarge') + ' · ' + alt} aria-haspopup="dialog">
+              <Image src={image} alt={alt} width={1280} format="webp" quality={92} loading={i === 0 ? 'eager' : 'lazy'}/>
+              <span><Icon name="search" size={16}/></span>
+            </button>
+          ))}
+        </div>
+        <div class="choices">
+          {screens.map(({ label }, i) => <button aria-pressed={i === 0 ? 'true' : 'false'}>{label}</button>)}
+        </div>
+        <dialog id="zoom" aria-label={t(lang,'放大预览','Full preview')}>
+          <form method="dialog"><button aria-label={t(lang,'关闭','Close')}><Icon name="close" size={22}/></button></form>
+        </dialog>
+      </div>
+    </section>
+
+    <section id="start">
+      <div class="lead">
+        <h2>{t(lang,'第一次和 AI 对战','Your first duel')}</h2>
+        <a class="text-link" href={path(lang,'models')}>{t(lang,'去模型广场选对手','Browse AI opponents')}<Icon name="arrow" size={16}/></a>
+      </div>
+      <ol>
+        <li>
+          <h3>{t(lang,'准备 MDPro3','Set up MDPro3')}</h3>
+          <p>{t(lang,'更新 MDPro3，在游戏里设好昵称、选一副卡组并正常退出。完整解压 Play，双击 Galatea Play.exe，按引导确认游戏目录。','Update MDPro3, set a nickname, choose a deck and exit the game. Extract the entire Play ZIP, open Galatea Play.exe and confirm your game folder.')}</p>
+        </li>
+        <li>
+          <h3>{t(lang,'导入 AI 模型','Import an AI model')}</h3>
+          <p>{t(lang,'选择带 V4 ONNX 的 GKG 4 或 5 模型包。在「模型库」导入后检查兼容性，选「设为对手」。已有 Link 模型也可以从设置里选择原目录。','Choose a GKG 4 or 5 package containing V4 ONNX. In the model library (模型库), import it, check compatibility and set it as your opponent (设为对手). You can also select an existing Link folder in Settings.')}</p>
+        </li>
+        <li>
+          <h3>{t(lang,'确认卡组并开局','Start the duel')}</h3>
+          <p>{t(lang,'在「人机对战」选好双方卡组，点击「开始对战」。首次本机开房时按提示下载房间程序。进入 MDPro3 后，点击准备，猜拳决定先后手。','Choose both decks in 人机对战 and select 开始对战. On first use, allow Play to download the room program. Once MDPro3 opens, ready up and play rock-paper-scissors for turn order.')}</p>
+        </li>
+      </ol>
+    </section>
+
+    <section class="questions" aria-label={t(lang,'使用帮助','Help')}>
+      <details>
+        <summary>{t(lang,'下载包里有什么？','What comes with the download?')}</summary>
+        <p>{t(lang,'Play 内置 Link 和 CPU 推理环境，无需安装 Python 或配置显卡。请另备 MDPro3、卡组和模型。首次本机开房会从 GitHub 下载约 3.1 MiB 的房间程序并校验，之后可离线使用。窗口需要 WebView2。','Play includes Link and a CPU inference runtime. You need WebView2, MDPro3, decks and a model. The first local room downloads and verifies about 3.1 MiB from GitHub. Later local duels can run offline. The desktop interface is in Chinese.')}</p>
+      </details>
+      <details>
+        <summary>{t(lang,'只想观战，也需要模型吗？','Do I need a model to watch?')}</summary>
+        <p>{t(lang,'进入「联机大厅」的观众席，填写允许观战的服务器和房间信息即可观看公开场面。观看服务器对局无需 MDPro3 或模型。要在本机让两个 AI 对战，需要游戏数据和可用模型。','Open 联机大厅 and join a server room that allows spectators. Watching public information needs neither MDPro3 nor a model. Local AI matches require game data and a compatible model.')}</p>
+      </details>
+      <details>
+        <summary>{t(lang,'升级时怎样保留模型和回放？','How do I keep my models and replays?')}</summary>
+        <p>{t(lang,'在「设置 → 软件更新」检查新版，核对后选择「准备新版并迁移」。手动升级时解压到新目录，在「设置 → 数据迁移」选择旧版目录。确认新版本能读到数据后，再决定是否保留旧版。','Use 设置 → 软件更新 to check for an update and migrate your files. For a manual upgrade, extract to a new folder and select the old folder in 设置 → 数据迁移. Keep the old copy until you have checked your data.')}</p>
+      </details>
+      <a class="text-link" href={path(lang,'docs/choose-model')}>{t(lang,'如何选择适合自己的模型','How to choose a model')}<Icon name="arrow" size={15}/></a>
+    </section>
+  </div>
+<script>
+  import { latestPlay, releases } from '../../lib/play';
+
+  const zh = document.documentElement.lang === 'zh-CN';
+  const label = (cn: string, en: string) => zh ? cn : en;
+  const release = document.querySelector<HTMLElement>('#release')!;
+  const status = release.querySelector<HTMLElement>('#status')!;
+  const download = release.querySelector<HTMLAnchorElement>('#download')!;
+  const retry = release.querySelector<HTMLButtonElement>('#retry')!;
+  const github = release.querySelector<HTMLAnchorElement>('#releases')!;
+  const hash = release.querySelector<HTMLDetailsElement>('#hash')!;
+  const guide = release.querySelector<HTMLAnchorElement>('#guide')!;
+
+  function message(state: string, text: string) {
+    release.dataset.state = state;
+    status.textContent = text;
+  }
+
+  async function checkRelease() {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 12000);
+    retry.hidden = true;
+    message('loading', label('正在查询正式版…', 'Checking for a release…'));
+    try {
+      const item = await latestPlay(controller.signal);
+      if (!item) {
+        message('pending', label('待发布 · 首个正式版上线后可在这里下载', 'Coming soon · The first release will be available here.'));
+        return;
+      }
+      github.href = releases + '/tag/play-v' + item.version;
+      if (!item.sha) {
+        message('incomplete', label('暂未提供文件校验值，下载尚未开放', 'Waiting for the release checksum.'));
+        retry.hidden = false;
+        return;
+      }
+      hash.querySelector('#filename')!.textContent = item.name;
+      hash.querySelector('#digest')!.textContent = item.sha;
+      hash.querySelector<HTMLButtonElement>('[data-copy]')!.dataset.copy = item.sha;
+      download.href = item.url;
+      download.hidden = hash.hidden = false;
+      guide.hidden = true;
+      github.textContent = label('版本说明 ↗', 'Release notes ↗');
+      message('ready', label('正式版 ', 'Release ') + 'v' + item.version + ' · ' + (item.size / 1048576).toFixed(1) + ' MiB');
+    } catch {
+      message('error', label('暂时无法查询版本，请重试或查看 GitHub', 'Could not check for releases. Retry or visit GitHub.'));
+      retry.hidden = false;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  retry.addEventListener('click', checkRelease);
+  void checkRelease();
+
+  const gallery = document.querySelector<HTMLElement>('.gallery')!;
+  const choices = Array.from(gallery.querySelectorAll<HTMLButtonElement>('.choices button'));
+  const screens = Array.from(gallery.querySelectorAll<HTMLButtonElement>('.screen'));
+  const dialog = gallery.querySelector<HTMLDialogElement>('dialog')!;
+  choices.forEach((button, index) => {
+    button.addEventListener('click', () => {
+      choices.forEach((choice, i) => {
+        choice.setAttribute('aria-pressed', String(index === i));
+        screens[i].hidden = i !== index;
+      });
+    });
+  });
+  screens.forEach(screen => screen.addEventListener('click', () => {
+    const image = screen.querySelector('img')!.cloneNode() as HTMLImageElement;
+    image.loading = 'eager';
+    dialog.append(image);
+    dialog.showModal();
+  }));
+  dialog.addEventListener('close', () => dialog.querySelector('img')?.remove());
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+</script>
+</Layout>
+
+<style>
+  .play-hero{display:grid;grid-template-columns:minmax(0, .84fr) minmax(0, 1.34fr);align-items:center;gap:5%;padding:76px 0 60px}
+  .intro{padding-bottom:32px}
+  .platform,.actions,.status-line,.choices,.lead{display:flex;align-items:center}
+  .platform{gap:10px;color:#665e70;font-size:13px;font-weight:500}
+  .platform svg{color:var(--purple)}
+  .platform span{color:#a9a0b3}
+  h1{font:normal clamp(39px,5vw,67px)/1.15 var(--serif);margin:20px 0 19px;letter-spacing:-.055em}
+  h1 em{font-weight:400;color:var(--purple)}
+  .pitch{font-size:clamp(19px,1.8vw,25px);font-weight:550;letter-spacing:-.025em;color:var(--ink)}
+  .about,.questions p,li p{font-size:14px;color:#676371;line-height:1.95}
+  .about{margin:12px 0 29px;max-width:29em}
+  #release{min-height:85px}
+  .status-line{font-size:13px;color:#5c5366;gap:9px;line-height:1.65}
+  .status-line i{width:8px;height:8px;border-radius:50%;background:#9675cc;box-shadow:0 0 0 4px #936acc13;flex-shrink:0;margin-left:4px}
+  [data-state=ready] i{background:#288264;box-shadow:0 0 0 4px #28826414}
+  [data-state=error] i,[data-state=incomplete] i{background:#ba7135;box-shadow:0 0 0 4px #ba713512}
+  .actions{margin-top:18px;gap:14px 20px;flex-wrap:wrap}
+  .actions .text-link{font-size:13px}
+  button{border:0;background:none;padding:0}
+  #hash{margin-top:15px;color:#645970;max-width:390px;font-size:12px}
+  #hash summary{cursor:pointer;width:fit-content}
+  #hash span,#hash code{display:block;margin:7px 0;overflow-wrap:anywhere}
+  #hash code{user-select:all;line-height:1.5}
+  .gallery{min-width:0;position:relative}
+  .gallery::before{content:"";position:absolute;z-index:-1;inset:-12% -3% 0 -5%;background:radial-gradient(ellipse,#c4b5ed5c 25%,transparent 70%);pointer-events:none}
+  .frames{aspect-ratio:1280/772;border-radius:14px;position:relative;background:#101726;box-shadow:0 20px 40px -14px #2f214742,0 6px 12px -6px #27213e20}
+  .screen{display:block;position:absolute;inset:0;width:100%;height:100%;cursor:zoom-in;overflow:hidden;border-radius:inherit}
+  .screen img{height:100%;width:100%;object-fit:contain;display:block}
+  .screen span{position:absolute;top:10px;right:10px;display:grid;place-items:center;width:32px;height:32px;background:#1d233aeb;color:white;border-radius:7px;opacity:0}
+  .screen:hover span,.screen:focus-visible span{opacity:1}
+  .choices{gap:clamp(14px,3vw,36px);justify-content:center;padding-top:18px}
+  .choices button{color:#6a6373;padding:8px 0;font-size:13px;border-bottom:2px solid transparent}
+  .choices button:hover,.choices button[aria-pressed=true]{color:var(--purple-dark);border-color:var(--purple)}
+  dialog{background:transparent;max-width:96vw;max-height:96dvh;padding:0;border:0;overflow:visible}
+  dialog::backdrop{background:#111024dc}
+  dialog :global(img){display:block;max-height:calc(96dvh - 42px);max-width:96vw;object-fit:contain;height:auto;width:auto;border-radius:8px}
+  dialog form{text-align:right}
+  dialog button{width:40px;height:40px;color:white}
+  #start{padding:43px 0 47px;border-top:1px solid var(--line);scroll-margin-top:16px}
+  .lead{justify-content:space-between;gap:15px;flex-wrap:wrap}
+  h2{font-family:var(--serif);font-size:clamp(24px,2.3vw,30px)}
+  ol{list-style:none;counter-reset:step;display:grid;grid-template-columns:repeat(3,1fr);padding:0;gap:5%;margin:36px 0 0}
+  li{counter-increment:step}
+  h3{display:flex;align-items:center;gap:13px;margin-bottom:11px;font-size:17px;font-weight:550}
+  h3::before{content:counter(step,decimal-leading-zero);font:italic 23px/1 var(--serif);color:var(--purple)}
+  .questions{padding-bottom:67px}
+  .questions details{border-top:1px solid var(--line)}
+  .questions summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;font-weight:500;padding:19px 0;gap:16px;font-size:15px}
+  .questions summary::-webkit-details-marker{display:none}
+  .questions summary::after{content:'+';color:var(--purple);font-size:21px;line-height:1.1}
+  .questions details[open] summary::after{content:'−'}
+  .questions p{padding-bottom:22px;max-width:60em}
+  .questions a{margin-top:14px}
+  @media(max-width:1010px){
+    .play-hero{grid-template-columns:1fr 1.3fr;gap:4%;padding:48px 0 36px}
+    .actions{gap:12px}.actions .button{padding:11px 14px}
+    .about{margin:9px 0 20px}
+  }
+  @media(max-width:840px){
+    .play-hero{display:block;max-width:640px;margin:auto;padding-top:38px}
+    .intro{padding-bottom:32px}.about{max-width:none}.frames{border-radius:9px}
+    h1{margin:13px 0 14px;font-size:clamp(40px,10vw,62px)}
+    ol{display:block;margin-top:27px}li+li{margin-top:25px}
+    #start{padding:32px 0}
+    .choices{padding-top:10px}
+    .choices button{font-size:12px}
+    .gallery::before{inset:-5% 0}
+    .questions{padding-bottom:44px}
+    .actions{gap:12px 16px}
+    .actions .text-link,.status-line{font-size:12px}
+  }
+</style>

@@ -97,6 +97,12 @@ DM 卡图：22634473、38517737、46986417、47222536、55410871
 - Astro 部署说明：https://docs.astro.build/en/guides/deploy/cloudflare/
 - Pages 只托管网站产物；模型由作者托管，不经网站中转
 
+### Galatea Play 下载与预览
+
+- 下载页通过 [GitHub Releases API](https://docs.github.com/en/rest/releases/releases#list-releases) 读取公开版本和[附件摘要](https://docs.github.com/en/rest/releases/assets#get-a-release-asset)。安装包由 [GalateaYGO Releases](https://github.com/Noctfom/GalateaYGO/releases) 提供
+- 页面预览取自 Galatea Play 0.7.0 的本机联调画面。卡面与插画来自测试环境中 MDPro3 的本地显示，保留在整张截图内。相关图像、名称和标识的权利归各自权利人所有
+- 本网站仓库只提供下载页和使用说明，Play 桌面程序单独分发。其随附的开源组件保留各自的来源与许可
+
 ## Galatea 公开协议
 
 - 项目：https://github.com/Noctfom/Galatea-Core

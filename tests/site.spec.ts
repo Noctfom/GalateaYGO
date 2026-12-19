@@ -201,12 +201,72 @@ test('文档中心的四篇入门文档均有可阅读的页面', async ({ page 
 });
 
 test('375 像素手机视口保留导航且主要页面没有横向溢出', async ({ page }) => {
+  await page.route('https://api.github.com/**', route => route.fulfill({ json: [] }));
   await page.setViewportSize({ width: 375, height: 812 });
-  for (const path of ['/zh/', '/zh/models/', '/zh/models/example-general/', '/zh/docs/', '/zh/publish/', '/zh/community/']) {
+  for (const path of ['/zh/', '/zh/play/', '/en/play/', '/zh/models/', '/zh/models/example-general/', '/zh/docs/', '/zh/publish/', '/zh/community/']) {
     await page.goto(path);
-    await expect(page.getByRole('navigation', { name: '主导航' })).toBeVisible();
-    await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '模型广场' })).toBeVisible();
+    const en = path.startsWith('/en/');
+    const navigation = page.getByRole('navigation', {name: en ? 'Main navigation' : '主导航'});
+    await expect(navigation).toBeVisible();
+    await expect(navigation.getByRole('link', {name: en ? 'Models' : '模型广场'})).toBeVisible();
+    await expect(navigation.getByRole('link', {name: en ? 'Get Play' : '客户端下载'})).toBeVisible();
     const width = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: window.innerWidth }));
     expect(width.content, path).toBeLessThanOrEqual(width.viewport + 1);
   }
+});
+
+const releaseApi = 'https://api.github.com/repos/Noctfom/GalateaYGO/releases?per_page=100&page=1';
+const playFile = 'Galatea-Play-0.7.0-win-x64.zip';
+const playLink = 'https://github.com/Noctfom/GalateaYGO/releases/download/play-v0.7.0/' + playFile;
+const playAsset = { name: playFile, size: 50000000, state: 'uploaded', browser_download_url: playLink, digest: 'sha256:' + 'a'.repeat(64) };
+const playRow = { tag_name: 'play-v0.7.0', draft: false, prerelease: false, assets: [playAsset] };
+
+test('首页进入 Play，未发布时只展示引导，截图可切换放大', async ({page}) => {
+  const requests: string[] = [];
+  await page.route('https://api.github.com/**', route => {
+    requests.push(route.request().url());
+    return route.fulfill({json:[{...playRow, assets:[{...playAsset,name:'Galatea-Play-0.7.0-local-win-x64.zip'}]}]});
+  });
+  await page.goto('/zh/');
+  expect(requests).toHaveLength(0);
+  await page.locator('nav.main-nav').getByText('客户端下载').click();
+  await expect(page.locator('#status')).toContainText('待发布');
+  expect(requests).toEqual([releaseApi]);
+  await expect(page.locator('#download')).toBeHidden();
+  await expect(page.locator('#download')).not.toHaveAttribute('href',/.+/);
+  await expect(page.locator('#guide')).toBeVisible();
+  await page.getByRole('button', {name:'场面回放'}).click();
+  await page.locator('.screen:visible').click();
+  await expect(page.locator('dialog img')).toHaveAttribute('alt',/第 2 回合/);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog')).not.toBeVisible();
+  await page.getByRole('link', {name:'切换为英文'}).click();
+  await expect(page).toHaveURL(/\/en\/play\/$/);
+  await expect(page.locator('#status')).toContainText('Coming soon');
+  await page.locator('#guide').click();
+  await expect(page).toHaveURL(/#start$/);
+});
+
+test('Play 查询失败可重试，缺失摘要不给链接，正式版显示文件与摘要', async ({page}) => {
+  let attempts = 0;
+  await page.route('https://api.github.com/**', route => {
+    attempts++;
+    if(attempts===1) return route.fulfill({status:403, json:[]});
+    const assets = attempts===2 ? [{...playAsset,digest:null}] : [playAsset];
+    return route.fulfill({json:[{...playRow,assets}]});
+  });
+  await page.goto('/en/play/');
+  await expect(page.locator('#status')).toContainText('Could not');
+  await expect(page.locator('#download')).toBeHidden();
+  await page.locator('#retry').click();
+  await expect(page.locator('#status')).toContainText('checksum');
+  await expect(page.locator('#download')).toBeHidden();
+  await page.locator('#retry').click();
+  await expect(page.locator('#download')).toBeVisible();
+  await expect(page.locator('#download')).toHaveAttribute('href',playLink);
+  await expect(page.locator('#status')).toContainText('v0.7.0');
+  await page.locator('#hash summary').click();
+  await expect(page.locator('#filename')).toHaveText(playFile);
+  await expect(page.locator('#digest')).toHaveText('a'.repeat(64));
+  await expect(page.locator('#hash [data-copy]')).toHaveAttribute('data-copy','a'.repeat(64));
 });
