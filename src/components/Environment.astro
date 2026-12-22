@@ -1,0 +1,66 @@
+---
+import {environmentManifest,manifestUrl,type Project,type ResourceRelease} from '../lib/resource-catalog';
+import {text as t,type Lang,type Release} from '../lib/catalog';
+import Icon from './Icon.astro';
+const {entry,version,lang}=Astro.props as {entry:Project;version:Release|ResourceRelease;lang:Lang};
+const meta=environmentManifest(entry,version);
+const {protocol,semantics,declared,assets}=meta;
+const labels=[
+  [t(lang,'卡库','Database'),declared.database],
+  [t(lang,'卡片脚本','Card scripts'),declared.scripts],
+  [t(lang,'禁限表','Banlist'),declared.banlist],
+].filter(row=>row[1]);
+const files=['decks','replays','documents','presets'].map((key,i)=>meta.attachmentCounts[key]
+  ?[t(lang,'卡组','Decks'),t(lang,'回放','Replays'),t(lang,'说明','Documents'),t(lang,'预设','Presets')][i]+' × '+meta.attachmentCounts[key]:'').filter(Boolean);
+const hashes=[
+  [t(lang,'语义摘要','Semantic digest'),semantics?.hash],
+  [t(lang,'协议摘要','Protocol digest'),protocol?.schemaHash],
+  [t(lang,'词表声明的来源卡库摘要','Source database digest declared by vocabulary'),meta.declaredDatabaseSha256],
+].filter(row=>row[1]);
+---
+<div class="env">
+  <div class="head"><h3>{t(lang,'环境清单','Environment')}</h3>
+    <a href={manifestUrl(entry,version)} target="_blank" rel="noopener" class="text-link">JSON <Icon name="external" size={12}/></a>
+  </div>
+  {protocol&&semantics?<div>
+    <div class="contents">
+      <b>V{protocol.modelProtocol} · r{protocol.schemaRevision}</b>
+      <b>{t(lang,'编译语义','Compiled tables')} v{semantics.format}</b>
+      {semantics.codeDimension&&<b>{semantics.codeDimension} {t(lang,'维向量','dimensions')} · {semantics.codeRows?.toLocaleString('en-US')} {t(lang,'行','rows')}</b>}
+      {semantics.sources&&<b>{t(lang,'知识库与代码向量','Knowledge base and code vectors')}</b>}
+      {assets?.compatibility&&<b>{t(lang,'语义兼容表','Compatibility table')}</b>}
+      {assets?.hashMapping&&<b>{t(lang,'哈希映射报告','Hash mapping report')}</b>}
+      {assets?.staples&&<b>{t(lang,'常用卡池','Staples')}</b>}
+    </div>
+    <p>{semantics.verified?t(lang,'已复算语义摘要','Semantic digest verified'):t(lang,'语义摘要取自包内清单','Semantic digest from manifest')}
+      {semantics.featureEncoding!=null?' · '+t(lang,'卡片编码','Card encoding')+' v'+semantics.featureEncoding:
+        t(lang,' · 未标注卡片编码，导入前请确认客户端支持',' · Card encoding unspecified. Check client support before importing.')}</p>
+    {files.length>0&&<p>{files.join('　')}</p>}
+    {assets&&<details><summary>{t(lang,'查看配套文件','Companion files')}</summary>
+      <code>card_vocab.json</code><code>semantic_lookup_v1.json</code><code>semantic_lookup_v1.npz</code>
+      {assets.compatibility&&<code>semantic_compatibility_v1.json</code>}
+      {assets.sources&&<><code>knowledge_base.json</code><code>code_embeddings.npy</code><code>code_embeddings_idx.json</code></>}
+      {assets.provenance&&<code>code_embeddings_meta.json</code>}
+      {assets.hashMapping&&<code>hash_mapping_report.json</code>}
+      {assets.staples&&<code>meta_staples.json</code>}
+    </details>}
+    {meta.decks.length>0&&<details><summary>{t(lang,'查看包内卡组','Bundled decks')} ({meta.decks.length})</summary>
+      {meta.decks.map(file=><p class="deck"><span>{file.path}</span><button class="text-link" type="button" data-copy={file.sha256} title={file.sha256}><Icon name="copy" size={12}/> SHA256</button></p>)}
+    </details>}
+    {hashes.length>0&&<details><summary>{t(lang,'对照语义与协议摘要','Compare digests')}</summary>
+      {hashes.map(([label,value])=><p>{label} <button type="button" class="text-link" data-copy={value}><Icon name="copy" size={12}/>{t(lang,'复制','Copy')}</button><code>{value}</code></p>)}
+    </details>}
+  </div>:<p>{meta.vocabulary?t(lang,'此 JSON 仅包含词表。复现语义时还需要配套的编译语义表。','This JSON only maps tokens. Reproducing semantics also requires the matching compiled tables.'):t(lang,'此 YDK 记录卡组构筑。使用前请核对卡库与禁限表。','This YDK lists the deck. Check the card pool and banlist before use.')}</p>}
+  {!protocol&&meta.declaredDatabaseSha256&&<details><summary>{t(lang,'词表声明的来源卡库摘要','Declared source database digest')}</summary><code>{meta.declaredDatabaseSha256}</code></details>}
+  {labels.length>0&&<div class="declarations"><strong>{t(lang,'作者声明','Declared by the author')}</strong>
+    {labels.map(([name,value])=><p><span>{name}</span>{value}</p>)}
+  </div>}
+</div>
+<style>
+.env{padding:17px 18px;background:#f8f6fb;border:1px solid #e9e3f2;border-radius:8px;font-size:12px;margin:20px 0 12px;overflow-wrap:anywhere}
+.head,.deck{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.head h3{font-size:15px;font-weight:550;margin:0;color:var(--ink)}
+.env .text-link,.env summary{color:var(--purple);cursor:pointer;font-size:12px}.env button{font-size:11px;padding:0;border:none;background:none}
+.env p{margin:7px 0 0;font-size:12px;line-height:1.75;color:var(--muted)}.env details{margin-top:10px}.env code{display:block;margin-top:3px;line-height:1.6;font-size:11px;color:var(--ink)}
+.contents{display:flex;gap:6px;flex-wrap:wrap;margin:13px 0 9px}.contents b{font-size:11px;font-weight:500;color:#634786;background:#ede7f6;border-radius:4px;padding:4px 7px}
+.declarations{padding-top:14px;border-top:1px solid #e3deeb;margin-top:14px}.declarations strong{font-weight:550}.declarations p{display:flex;gap:8px 16px;flex-wrap:wrap;color:var(--ink)}.declarations span{min-width:70px;color:var(--muted)}
+</style>

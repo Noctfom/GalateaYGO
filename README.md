@@ -4,7 +4,7 @@ GalateaYGO 是面向 Galatea 模型使用者与创作者的官网和模型目录
 
 网站：[galateaygo.link](https://galateaygo.link/zh/) · [Galatea Core](https://github.com/Noctfom/Galatea-Core) · [Galatea Link](https://github.com/Noctfom/Galatea-Link)
 
-网站采用 Astro 静态构建，面向 Cloudflare Pages 部署。模型文件由发布者自行存放在 GitHub Releases 或其他模型仓库，网站保留轻量目录与下载来源
+网站采用 Astro 静态构建，面向 Cloudflare Pages 部署。模型文件由发布者自行存放在 公开 GitHub Releases，网站保留轻量目录与下载来源
 
 ## 本地运行
 
@@ -28,7 +28,7 @@ npm run preview
 npm run build:demo
 ```
 
-正式构建使用 `registry/models.json` 中的真实目录。初始目录为空，因此上线时会显示等待发布的状态，不会把示例伪装成社区模型。预览构建用于本地评审，不作为正式模型目录分发
+正式构建使用 `registry/models.json` 中的真实目录。没有审核通过的权重时，模型广场等待首次发布，不会把示例伪装成社区模型。预览构建用于本地评审，不作为正式模型目录分发
 
 ## 当前功能
 
@@ -36,12 +36,16 @@ npm run build:demo
 - Galatea Play 的[中文下载页](src/pages/%5Blang%5D/play.astro)和英文下载页，提供开局指南和实机截图
 - 中文和英文页面
 - 本地搜索与筛选，以及模型使用说明
+- 资源库支持无模型语义包与卡组包、独立词表和单副卡组，按摘要关联具体版本
+- 开发者主页汇总模型、词表与语义、卡组和最近发布，支持浏览器关注和词表 Atom 订阅
+- 每个版本生成环境清单，客户端可以读取静态订阅索引，详见[订阅接口](docs/subscriptions.md)
+- 按特化卡组、环境、DIY 内容、词表和制品格式筛选模型版本
 - 独立的版本化模型清单
 - GKG4/5 本地读取、文件摘要与投稿资料生成
 - GitHub Issue 投稿、giscus 模型讨论与人工批准的包体审核
 - Cloudflare Pages 静态构建产物
 
-当前版本为 0.3.0。社区仓库为 [Noctfom/GalateaYGO](https://github.com/Noctfom/GalateaYGO)，作者生成投稿资料后复制 JSON 并前往 GitHub 确认提交。网站不代作者创建 Issue，也不运行模型推理或自动安装本地客户端
+当前版本为 0.5.0。社区仓库为 [Noctfom/GalateaYGO](https://github.com/Noctfom/GalateaYGO)，作者生成投稿资料后复制 JSON 并前往 GitHub 确认提交。网站不代作者创建 Issue，也不运行模型推理或自动安装本地客户端
 
 首页使用项目维护者提供的游戏王卡图：左侧为卡背，DM 和自奏各从五张候选图中随机显示一张。网页每次打开只加载选中的图片，不轮播；素材来源与权利说明见第三方来源文档
 
@@ -77,12 +81,37 @@ npm run build
 
 模型文件使用发布者的外链。优先链接具体版本；多个镜像声称为同一文件时，大小和 SHA256 应一致。网站上的协议说明不能代替 Core 或 Link 导入时的最终兼容检查
 
+## 资源库与主线索引
+
+`/zh/resources/` 和 `/en/resources/` 同时展示 Core 主线与审核通过的社区资源。`/catalog/v1.json` 仅输出模型，`/catalog/resources-v1.json` 保留单文件 JSON 和 YDK。完整资源包及模型的历史版本和环境清单由 `/catalog/subscriptions-v1.json` 提供。每个社区资源以 GitHub 作者与目录标识区分。独立词表和 YDK 可以分别更新，无需重发模型。社区资源和模型共用审核日志，详见[投稿审核](docs/moderation.md)。
+
+词表通过卡密映射摘要、卡牌数与容量关联到具体的 GKG 版本。GKG 可能随附比训练时更新的词表，页面会单独列出这种权重的编号范围。随包卡组与单独投稿的 YDK 按相同文件 SHA256 关联。卡组与环境标签由作者填写。卡组匹配只说明包内存在相同文件，模型表现请参照评测。
+
+关注保存在浏览器。分支和作者的 Atom 订阅分别使用 `/feeds/branch-<资源 ID>.xml` 与 `/feeds/author-<小写 GitHub 账号>.xml`。读者可直接使用词表详情页的链接。
+
+主线索引固定到 [Galatea-Core](https://github.com/Noctfom/Galatea-Core) 的具体提交，不保存词表正文。维护者先同步 Core 仓库的 `origin/main`，再在本站目录执行以下命令。脚本只读本地 Git 历史并检查编号连续性，审核 `registry/core-vocabulary.json` 的差异后可单独发布索引。
+
+```sh
+npm run sync:core-vocab -- /path/to/Galatea-Core
+npm run build
+```
+
 ## 作者投稿
 
-1. 在 Core 中准备可用的 GKG4/5 部署包，上传到自己的 GitHub Release 或模型仓库
-2. 打开网站的「分享模型」，选择本地包。浏览器后台线程读取清单，按 4 MiB 数据块计算整包 SHA256，不上传文件，也不展开或执行模型权重
+| 投稿分类 | 文件 | 打包方式 |
+| --- | --- | --- |
+| 模型包 | GKG4、GKG5 | 选择一个或多个模型制品，可同时携带语义和卡组 |
+| 词表与语义 | card_vocab.json、GKG4、GKG5 | 发布单份编号映射，或在 Core 中取消选择全部模型并导出语义包 |
+| 卡组与卡组包 | YDK、GKG5 | 单副 YDK，或取消选择全部模型并在附件中加入一副或多副卡组 |
+
+语义包包含词表、编译语义目录和数组。发布维护用源文件时同时加入知识库、代码向量与索引。同一词表分支允许在编号不变时用 GKG 更新语义或附件。单独的词表 JSON 更新需要追加新卡。需要重新编号或改变容量时，使用新的目录标识。每个文件只需投一个分类。包内 YDK 按文件摘要关联到已收录的独立卡组。
+
+可选填卡库、脚本、禁限表版本。页面分别展示作者声明和文件核验结果，查看清单、关注和订阅都不会自动安装文件。
+
+1. 在 Core 中准备可用的 GKG4/5 部署包，也可以单独准备词表 JSON 或 YDK。上传到自己的公开 GitHub Release
+2. 打开网站的「发布」，选择类型和本地文件。浏览器后台线程读取清单，按 4 MiB 数据块计算整包 SHA256，不上传文件，也不展开或执行模型权重
 3. 多制品包选择本次主要展示的模型，其余制品仍保留在技术清单中。PPO 与 BC 轮次分别来自 Core 接续信息，旧 BC 来源不足时需要重新打包
-4. 填写介绍、稳定的目录标识、许可证、具体版本发布页与 GKG 下载地址，生成 JSON。可补充另一种语言；没有译文时显示原文
+4. 填写介绍、稳定的目录标识、许可证、具体版本发布页与文件下载地址，生成 JSON。可补充另一种语言；没有译文时显示原文
 5. 复制 JSON，打开 GitHub 投稿，登录并确认提交。提交本身不会立即出现在目录中，维护者收录后由静态构建发布
 
 也可在命令行单独读取包信息，无需 Python 或 Torch：
@@ -97,11 +126,11 @@ npm run inspect:gkg -- /path/to/model.gkg --output metadata.json
 
 完整操作步骤见 [模型投稿审核](docs/moderation.md)，包括首次 GitHub 权限设置、分支保护、检查、批准与撤回
 
-在 GitHub Actions 的 **Review model submission** 工作流中，先用 `scan` 检查 Issue；核对来源与报告后，用 `publish` 确认包和投稿两个摘要。系统重新下载并检查，生成待合并 PR；合并到 main 后才发布。`withdraw` 可撤回指定摘要，保留原发布资料与原因
+在 GitHub Actions 的 **Review model or resource submission** 工作流中，先用 `scan` 检查 Issue；核对来源与报告后，用 `publish` 确认包和投稿两个摘要。系统重新下载并检查，生成待合并 PR；合并到 main 后才发布。`withdraw` 可撤回指定摘要，保留原发布资料与原因
 
 `registry/moderation-policy.json` 配置管理员和检查范围，当前只授权 Noctfom，AI 审核关闭。`registry/moderation-log.json` 保留发布与撤回记录；正式构建拒绝缺少匹配批准记录的条目。审核任务使用临时隔离容器，模型与附件不会进入网站托管
 
-首版自动审核支持公开 GitHub Release 中不超过 2 GiB 的 GKG；PDF、SVG 等复杂附件暂不接收。文件检查通过不等于模型没有训练投毒，也不代替作者授权、许可证及评测说明的人工核对
+审核支持公开 GitHub Release 中不超过 2 GiB 的 GKG、16 MiB 的词表 JSON 或 1 MiB 的 YDK。PDF、SVG 等复杂附件暂不接收。文件检查通过不等于模型没有训练投毒，也不代替作者授权、许可证及评测说明的人工核对
 
 `npm run submission -- submission.json registry.candidate.json` 仍可用于本地草稿对比，生成的新候选文件没有批准记录，不能直接替换正式目录上线
 

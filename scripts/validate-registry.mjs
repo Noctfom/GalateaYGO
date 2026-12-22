@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { validateResourceInspection, validateFacets, validateEnvironment, releaseAsset, downloadKind } from '../src/lib/resources.mjs';
 import { validateInspection } from '../src/lib/gkg.mjs';
 import { validatePublishedRegistry } from './moderation/policy.mjs';
 
@@ -89,6 +90,12 @@ export function validateRegistry(data, { allowExamples = false } = {}) {
     model.releases.forEach((release, releaseIndex) => {
       const rp = `${path}.releases[${releaseIndex}]`;
       if (!isRecord(release)) return check(false, rp, '必须是发布版本对象');
+      if (release.environment !== undefined) {
+        try { validateEnvironment(release.environment); } catch(error) { check(false,rp,error.message); }
+      }
+      if (release.facets !== undefined) {
+        try { validateFacets(release.facets); } catch (error) { check(false, rp, error.message); }
+      }
       checkUnique(release.id, releaseIds, `${rp}.id`);
       check(isText(release.label), `${rp}.label`, '版本名称不能为空');
       check(validDate(release.createdAt), `${rp}.createdAt`, '需要有效的 YYYY-MM-DD 日期');
@@ -127,6 +134,44 @@ export function validateRegistry(data, { allowExamples = false } = {}) {
       }
     });
   });
+  if (data.resources !== undefined && !Array.isArray(data.resources)) return [...errors, 'resources: 必须是数组'];
+  const resources = new Set();
+  for (const [index, resource] of (data.resources ?? []).entries()) {
+    const rp = 'resources['+index+']';
+    if (!isRecord(resource)) { errors.push(rp+' 无效'); continue; }
+    const author = resource.author?.name;
+    check(isText(author) && /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/i.test(author)
+      && resource.author.github === 'https://github.com/'+author, rp, '作者与 GitHub 主页不符');
+    check(isText(resource.slug) && identifier.test(resource.slug) && resource.slug.length <= 80 &&
+      resource.id === String(author).toLowerCase()+'--'+resource.slug && !resources.has(resource.id), rp, '分支标识无效或重复');
+    resources.add(resource.id);
+    check(['vocabulary','deck'].includes(resource.kind) && resource.example === false, rp, '只接收真实词表或卡组');
+    if (!Array.isArray(resource.releases) || !resource.releases.length) { errors.push(rp+' 缺少版本'); continue; }
+    check(resource.updatedAt === resource.releases[0]?.createdAt, rp, '最新版本日期不符');
+    let previous;
+    for (const release of resource.releases) {
+      if (!isRecord(release)) { errors.push(rp+' 版本无效'); continue; }
+      check(isText(release.name) && isText(release.label) && isText(release.license) && validDate(release.createdAt), rp, '缺少名称、版本、日期或许可');
+      checkLocalized(release.summary,rp); checkLocalized(release.notes,rp);
+      check(isPublicHttps(release.url) && isPublicHttps(release.sourceUrl), rp, '需要有效的公开 HTTPS 地址');
+      check(release.id === resource.id+'--'+String(release.sha256).slice(0,12) && !releaseIds.has(release.id), rp, '版本 ID 重复或与文件不符');
+      releaseIds.add(release.id);
+      try {
+        validateFacets(release.facets);
+        if (release.environment !== undefined) validateEnvironment(release.environment);
+        const meta = validateResourceInspection(release.technical);
+        check(!!releaseAsset(release.url,downloadKind(meta)),rp,'资源文件类型与下载链接不符');
+        check(meta.kind === resource.kind && meta.sizeBytes === release.sizeBytes && meta.sha256 === release.sha256, rp, '文件类型、大小或摘要不符');
+        if (resource.kind === 'vocabulary') check(release.facets.vocabulary === 'independent',rp,'社区词表不能声明为 Core 主词表');
+        if (previous) {
+          check(release.createdAt <= previous.createdAt, rp, '版本需要按日期倒序');
+          if (resource.kind === 'vocabulary') check(meta.capacity === previous.technical.capacity && (meta.cardCount < previous.technical.cardCount ||
+            (previous.technical.packageFormat && meta.cardCount === previous.technical.cardCount && meta.cardVocabHash === previous.technical.cardVocabHash)), rp, '编号只能追加，同映射更新需发布 GKG 资源包');
+        }
+      } catch (error) { check(false, rp, error.message); }
+      previous = release;
+    }
+  }
   return errors;
 }
 
@@ -137,6 +182,13 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
     ['registry/models.json', false],
     ['registry/examples.json', true],
   ];
+  const pins = JSON.parse(readFileSync(resolve(root,'registry/core-vocabulary.json'),'utf8'));
+  if (!Array.isArray(pins) || !pins.length || new Set(pins.map(row=>row.commit)).size !== pins.length) throw new Error('缺少主词表索引或存在重复提交');
+  for (const [i,pin] of pins.entries()) {
+    const meta = validateResourceInspection(pin.technical);
+    if (!/^[a-f0-9]{40}$/.test(pin.commit) || !validDate(pin.createdAt) || meta.filename !== 'card_vocab.json'
+        || (i && (pins[i-1].technical.cardCount <= meta.cardCount || pins[i-1].technical.capacity !== meta.capacity))) throw new Error('主词表索引异常');
+  }
   let invalid = false;
   for (const [file, allowExamples] of files) {
     try {
@@ -147,7 +199,7 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
         invalid = true;
         console.error(`${file}\n${errors.join('\n')}`);
       } else {
-        console.log(`${file}: 通过，${data.models.length} 个条目`);
+        console.log(`${file}: 通过，${data.models.length} 个模型，${data.resources?.length ?? 0} 个社区资源`);
       }
     } catch (error) {
       invalid = true;

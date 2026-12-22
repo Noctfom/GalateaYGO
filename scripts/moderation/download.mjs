@@ -1,3 +1,4 @@
+import { downloadKind } from '../../src/lib/resources.mjs';
 import { createWriteStream } from 'node:fs';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -13,7 +14,7 @@ export function validateRedirect(url, policy) {
 
 // 仅下载固定发布资产，不向文件地址发送 GitHub Token
 export async function downloadPackage(release, policy, output) {
-  githubRelease(release.url, policy);
+  githubRelease(release.url, policy, downloadKind(release.technical));
   if (release.sizeBytes > policy.limits.packageBytes) throw new Error('包体超过本次自动审核容量，请拆分发布');
   const signal = AbortSignal.timeout(policy.limits.downloadSeconds * 1000);
   let current = release.url;

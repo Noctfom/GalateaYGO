@@ -21,11 +21,42 @@ spec.loader.exec_module(scanner)
 POLICY = json.loads((ROOT / 'registry/moderation-policy.json').read_text(encoding='utf-8'))
 
 
+def vocab_fixture(cards=None):
+    data = dict(format_version=1, capacity=32, first_card_token_id=10, cards=cards or {'12': 10},
+                reserved_tokens=dict(PAD=0, UNK=1, HIDDEN_HAND=2, HIDDEN_SZONE=3))
+    data['vocabulary_sha256'] = hashlib.sha256(json.dumps(data, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+    data['card_count'] = len(data['cards'])
+    return data
+
+
+def add_semantics(manifest, files, vocab):
+    sizes = {'category': ('<i2', 8), 'requirement': ('|i1', 16), 'setcode': ('<i4', 4), 'number': ('<f2', 4),
+             'reference': ('<i4', 4), 'race': ('<i2', 4), 'attribute': ('<i2', 4), 'code_index': ('<i4', 0), 'effect_mask': ('|b1', 0)}
+    arrays = {key: np.zeros((32, 8, width) if width else (32, 8), dtype) for key, (dtype, width) in sizes.items()}
+    arrays['code_dictionary'] = np.zeros((1, 2), '<f4')
+    buffer = io.BytesIO()
+    np.savez(buffer, **arrays)
+    data = buffer.getvalue()
+    catalog = dict(format_version=1, card_feature_encoding=2, public_hint_binding_format=1,
+                   public_hint_bindings=[], category_to_index={'unk': 0}, requirement_to_index={'none': 0},
+                   table_file='semantic_lookup_v1.npz', table_size=len(data), table_sha256=hashlib.sha256(data).hexdigest(),
+                   arrays={key: dict(dtype=a.dtype.str, shape=list(a.shape)) for key, a in arrays.items()})
+    manifest.update(includes_kb=False, includes_code_semantics=False, includes_staples=False, includes_hash_mapping=False,
+                    includes_card_vocab=True, includes_static_semantics=True, semantic_lookup_format_version=1,
+                    semantic_lookup_card_count=vocab['card_count'], semantic_lookup_hash=scanner.semantic_digest(catalog, arrays, vocab['cards']))
+    catalog.update({key: manifest[key] for key in ('card_vocab_hash','card_vocab_size','card_vocab_card_count',
+                                                    'semantic_lookup_hash','semantic_lookup_card_count')})
+    files['semantic_lookup_v1.json'] = json.dumps(catalog).encode()
+    files['semantic_lookup_v1.npz'] = data
+
+
 def fixture():
+    vocab = vocab_fixture()
     primary = 'galatea_iter_200.onnx'
     record = {'model_id': '6d1b2471-1ab3-4c5a-b678-760568497127', 'model_prefix': 'galatea',
               'iteration': 200, 'model_protocol_version': 4, 'protocol_schema_hash': 'a' * 64,
-              'card_vocab_hash': 'b' * 64, 'semantic_lookup_hash': 'c' * 64,
+              'card_vocab_hash': vocab['vocabulary_sha256'], 'card_vocab_size': 32, 'card_vocab_card_count': 1,
+              'semantic_lookup_hash': 'c' * 64,
               'format': 'onnx', 'primary': primary, 'files': [primary], 'status': 'complete'}
     graph = helper.make_graph([helper.make_node('Identity', ['x'], ['y'])], 'fixture',
                              [helper.make_tensor_value_info('x', TensorProto.FLOAT, [1])],
@@ -33,11 +64,10 @@ def fixture():
     model = helper.make_model(graph)
     helper.set_model_props(model, {f'galatea.{key}': str(record[key]) for key in (
         'model_id', 'model_prefix', 'iteration', 'model_protocol_version', 'protocol_schema_hash', 'card_vocab_hash', 'semantic_lookup_hash')})
-    arrays = io.BytesIO()
-    np.savez(arrays, test=np.array([1.0], dtype=np.float32))
-    manifest = {'package_format_version': 4, 'model_protocol_version': 4, 'model_artifacts': [record]}
-    files = {primary: model.SerializeToString(), 'card_vocab.json': b'{}',
-             'semantic_lookup_v1.json': b'{}', 'semantic_lookup_v1.npz': arrays.getvalue()}
+    manifest = {'package_format_version': 4, 'model_protocol_version': 4, 'model_artifacts': [record],
+                'card_vocab_hash': record['card_vocab_hash'], 'card_vocab_card_count': 1, 'card_vocab_size': 32}
+    files = {primary: model.SerializeToString(), 'card_vocab.json': json.dumps(vocab).encode()}
+    add_semantics(manifest, files, vocab)
     return manifest, files
 
 
@@ -50,7 +80,7 @@ def add_content(manifest, files, name, content, category='documents'):
 
 
 class ModerationTests(unittest.TestCase):
-    def inspect(self, manifest, files, policy=None, extras=()):
+    def inspect(self, manifest, files, policy=None, extras=(), request=None):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'fixture.gkg'
             with zipfile.ZipFile(path, 'w') as archive:
@@ -59,13 +89,64 @@ class ModerationTests(unittest.TestCase):
                     archive.writestr(name, raw)
                 for name, raw in extras:
                     archive.writestr(name, raw)
-            return scanner.inspect_package(path, policy or POLICY)
+            return scanner.inspect_package(path, policy or POLICY, request)
 
     def test_gkg4_and_gkg5(self):
         manifest, files = fixture()
         self.assertEqual(self.inspect(manifest, files)['status'], 'passed')
         add_content(manifest, files, '说明.md', '# 使用说明'.encode())
         self.assertEqual(self.inspect(manifest, files)['status'], 'passed')
+
+    def test_resource_package_profiles_and_prefix(self):
+        manifest, files = fixture()
+        request = dict(draft={'resource': {'kind': 'vocabulary'}}, previous=scanner.inspect_vocabulary(files['card_vocab.json']))
+        with self.assertRaises(ValueError):
+            self.inspect(manifest, files, request=request)
+        manifest.update(model_artifacts=[], models_included=[], model_files_included=[])
+        with self.assertRaises(ValueError):
+            self.inspect(manifest, files, request=request)
+        del files['galatea_iter_200.onnx']
+        facts = self.inspect(manifest, files, request=request)['facts']
+        self.assertEqual(facts['prefixHash'], facts['cardVocabHash'])
+        request = dict(draft={'resource': {'kind': 'deck'}})
+        with self.assertRaisesRegex(ValueError, '至少'):
+            self.inspect(manifest, files, request=request)
+        add_content(manifest, files, 'test.ydk', b'#main\n123\n', 'decks')
+        self.assertEqual(self.inspect(manifest, files, request=request)['facts']['deckCount'], 1)
+
+    def test_semantic_content_and_source_group(self):
+        manifest, files = fixture()
+        with self.assertRaisesRegex(ValueError, '一起提供'):
+            self.inspect(manifest, files, extras=[('knowledge_base.json', b'{}')])
+        path = 'semantic_lookup_v1.json'
+        catalog = json.loads(files[path])
+        catalog['semantic_lookup_hash'] = manifest['semantic_lookup_hash'] = '0'*64
+        files[path] = json.dumps(catalog).encode()
+        with self.assertRaisesRegex(ValueError, '实际语义'):
+            self.inspect(manifest, files)
+        catalog['table_sha256'] = '0'*64
+        files[path] = json.dumps(catalog).encode()
+        with self.assertRaisesRegex(ValueError, '大小或文件摘要'):
+            self.inspect(manifest, files)
+
+    def test_source_slots_and_vectors_must_match_compiled_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'knowledge_base.json').write_text('{"12":{"effects":[{"slot":1}]}}', encoding='utf-8')
+            index = root/'code_embeddings_idx.json'
+            index.write_text('{"12_0":0}', encoding='utf-8')
+            np.save(root/'code_embeddings.npy', np.array([[1, 2]], dtype='<f4'))
+            arrays = dict(code_index=np.zeros((32, 8), dtype='<i4'),
+                          code_dictionary=np.array([[0, 0], [1, 2]], dtype='<f4'))
+            arrays['code_index'][10, 0] = 1
+            scanner.inspect_sources(root, {}, {}, arrays, {'12': 10})
+            arrays['code_dictionary'][1, 1] = 3
+            with self.assertRaisesRegex(ValueError, '向量和编译表'):
+                scanner.inspect_sources(root, {}, {}, arrays, {'12': 10})
+            arrays['code_dictionary'][1, 1] = 2
+            index.write_text('{"12_1":0}', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, '效果槽与向量索引'):
+                scanner.inspect_sources(root, {}, {}, arrays, {'12': 10})
 
     def test_core_package_level_artifact_sidecar(self):
         manifest, files = fixture()
@@ -187,6 +268,37 @@ class ModerationTests(unittest.TestCase):
             add_content(manifest, files, name, raw, category)
             with self.subTest(name=name), self.assertRaises(ValueError):
                 self.inspect(manifest, files)
+
+    def test_vocabulary_and_package_identity(self):
+        manifest, files = fixture()
+        files['card_vocab.json'] = json.dumps(vocab_fixture({'99': 10})).encode()
+        with self.assertRaisesRegex(ValueError, '训练词表|词表与清单'):
+            self.inspect(manifest, files)
+        old = scanner.inspect_vocabulary(json.dumps(vocab_fixture()).encode())
+        updated = scanner.inspect_vocabulary(json.dumps(vocab_fixture({'12': 10, '2': 11})).encode(), old)
+        self.assertEqual(updated['prefixHash'], old['cardVocabHash'])
+        for cards in ({'12': 11, '2': 10}, {'12': 10, '3': 10}, {'12': 10}, {'2': 10, '3': 11}):
+            with self.assertRaises(ValueError):
+                scanner.inspect_vocabulary(json.dumps(vocab_fixture(cards)).encode(), old)
+
+    def test_older_checkpoint_keeps_its_vocabulary_prefix(self):
+        manifest, files = fixture()
+        extra = vocab_fixture({'12': 10, '99': 11})
+        manifest.update(card_vocab_hash=extra['vocabulary_sha256'], card_vocab_card_count=2)
+        files['card_vocab.json'] = json.dumps(extra).encode()
+        add_semantics(manifest, files, extra)
+        self.assertEqual(self.inspect(manifest, files)['status'], 'passed')
+        swapped = vocab_fixture({'99': 10, '12': 11})
+        manifest['card_vocab_hash'] = swapped['vocabulary_sha256']
+        files['card_vocab.json'] = json.dumps(swapped).encode()
+        with self.assertRaisesRegex(ValueError, '前缀'):
+            self.inspect(manifest, files)
+
+    def test_standalone_decks(self):
+        self.assertEqual(scanner.inspect_deck(b'#main\n1\n1\n#extra\n2\n!side\n'), dict(main=2, extra=1, side=0))
+        for raw in (b'#main\n', b'1', b'#extra\n1', b'#main\n1\n#main', b'#main\n1\nhello', b'#main\n0'):
+            with self.assertRaises(ValueError):
+                scanner.inspect_deck(raw)
 
     def test_duplicate_json_keys_rejected(self):
         with self.assertRaisesRegex(ValueError, '重复'):

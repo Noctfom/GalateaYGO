@@ -13,3 +13,7 @@
 
 /cards/*
   Cache-Control: public, max-age=86400
+
+/feeds/*
+  Content-Type: application/atom+xml; charset=utf-8
+  Cache-Control: public, max-age=300

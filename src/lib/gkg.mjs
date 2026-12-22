@@ -138,7 +138,34 @@ function protocolInfo(manifest) {
   return result;
 }
 
-function describeManifest(manifest, entries, size) {
+// 无权重包必须能独立提供运行词表和查表资产，维护用的三份源文件则一起提供
+function resourceAssets(manifest, entries, deckCount, requested) {
+  const has = name => entries.has(name);
+  const source = ['knowledge_base.json','code_embeddings.npy','code_embeddings_idx.json'];
+  const required = ['manifest.json','card_vocab.json','semantic_lookup_v1.json','semantic_lookup_v1.npz'];
+  const allowed = new Set([...required,...source,'hash_mapping_report.json','code_embeddings_meta.json',
+    'meta_staples.json','semantic_compatibility_v1.json']);
+  if (![manifest.models_included,manifest.model_files_included].every(items=>Array.isArray(items)&&!items.length)
+      || !required.every(has) || [...entries.keys()].some(name=>!name.includes('/')&&!allowed.has(name))) {
+    fail('content','资源包需含词表和编译语义表，不能夹带权重或未声明的根文件','Resource packages need a vocabulary and compiled semantics, with no weights or extra root files.');
+  }
+  const sources = source.every(has);
+  if (manifest.includes_static_semantics !== true || manifest.includes_card_vocab !== true
+      || manifest.includes_kb !== sources || manifest.includes_code_semantics !== sources
+      || manifest.includes_staples !== has('meta_staples.json') || manifest.includes_hash_mapping !== has('hash_mapping_report.json')
+      || (!sources && (source.some(has) || has('code_embeddings_meta.json') || has('hash_mapping_report.json')))) {
+    fail('content','语义源需同时提供知识库、代码向量及索引，请检查资源清单','Provide the knowledge base, code vectors and index together. Check the package manifest.');
+  }
+  if (requested==='deck' && !deckCount) fail('content','卡组包至少需要一份 YDK，请选择词表与语义分类或补充卡组','A deck package needs a YDK. Choose Vocabulary or include decks.');
+  return {
+    kind:requested==='deck'?'deck':'vocabulary',
+    cardCount:manifest.card_vocab_card_count,capacity:manifest.card_vocab_size,cardVocabHash:manifest.card_vocab_hash,
+    assets:{sources,staples:has('meta_staples.json'),hashMapping:has('hash_mapping_report.json'),
+      provenance:has('code_embeddings_meta.json'),compatibility:has('semantic_compatibility_v1.json')},
+  };
+}
+
+function describeManifest(manifest, entries, size, resourceKind) {
   if (!object(manifest) || ![4, 5].includes(manifest.package_format_version)) {
     fail('version', '当前仅支持 GKG4 与 GKG5 部署包', 'Only GKG4 and GKG5 deployment packages are supported');
   }
@@ -150,8 +177,8 @@ function describeManifest(manifest, entries, size) {
   if (!text(manifest.package_name) || !text(manifest.build_time, 128)) {
     fail('manifest', 'GKG 缺少包名称或构建时间', 'The GKG package name or build time is missing');
   }
-  if (!Array.isArray(manifest.model_artifacts) || !manifest.model_artifacts.length || manifest.model_artifacts.length > 256) {
-    fail('models', 'GKG 没有可登记的模型制品', 'The GKG has no model artifacts to register');
+  if (!Array.isArray(manifest.model_artifacts) || manifest.model_artifacts.length > 256) {
+    fail('models', '模型清单缺失或无效', 'Missing or invalid model manifest');
   }
   let modelId;
   let modelPrefix;
@@ -187,7 +214,15 @@ function describeManifest(manifest, entries, size) {
       ppoIteration = null;
       bcIteration = null;
     }
+    if (!integer(record.card_vocab_card_count) || record.card_vocab_card_count > manifest.card_vocab_card_count
+        || record.card_vocab_size !== manifest.card_vocab_size || !HASH.test(record.card_vocab_hash ?? '')
+        || (record.card_vocab_card_count === manifest.card_vocab_card_count && record.card_vocab_hash !== manifest.card_vocab_hash)) {
+      fail('protocol','模型的词表范围与包内清单不符','The model vocabulary is inconsistent with the package manifest.');
+    }
     return {
+      ...(record.card_vocab_card_count < manifest.card_vocab_card_count ? {
+        vocabularyPrefix:{cardCount:record.card_vocab_card_count,cardVocabHash:record.card_vocab_hash},
+      } : {}),
       format: record.format, primary: record.primary, files: [...record.files], iteration: record.iteration,
       ppoIteration, bcIteration, trainingStage: record.training_stage ?? 'ppo',
     };
@@ -209,6 +244,9 @@ function describeManifest(manifest, entries, size) {
           || entries.get(file.path)?.uncompressedSize !== file.size) {
         fail('content', 'GKG5 附件声明与包内目录不一致', 'A GKG5 attachment declaration does not match the archive directory');
       }
+      if (file.category==='decks'&&!file.relative_path.toLowerCase().endsWith('.ydk')) {
+        fail('content','卡组目录仅接收 YDK 文件','The deck directory accepts YDK files only.');
+      }
       contentPaths.add(file.path);
       attachmentCounts[file.category]++;
     }
@@ -220,7 +258,8 @@ function describeManifest(manifest, entries, size) {
   }
   return {
     packageName: manifest.package_name, buildTime: manifest.build_time, packageFormat, modelProtocol: 4,
-    modelId, modelPrefix, artifacts, attachments: CATEGORIES.filter((category) => attachmentCounts[category] > 0),
+    ...(artifacts.length ? {modelId,modelPrefix} : resourceAssets(manifest,entries,attachmentCounts.decks,resourceKind)),
+    artifacts, attachments: CATEGORIES.filter((category) => attachmentCounts[category] > 0),
     attachmentCounts, protocol: protocolInfo(manifest),
   };
 }
@@ -244,14 +283,16 @@ export async function hashBlob(blob, { onProgress, signal } = {}) {
 }
 
 // JSON 导入只检查报告形状，报告中的身份和摘要仍需维护者核对发布来源
-export function validateInspection(report) {
+export function validateInspection(report, resourceKind) {
+  const resource = resourceKind === 'vocabulary' || resourceKind === 'deck';
   const invalid = () => fail('report', '技术信息 JSON 不是有效的 GalateaYGO GKG 检查报告', 'The technical JSON is not a valid GalateaYGO GKG inspection report');
   if (!object(report) || report.schemaVersion !== 1 || report.inspection !== 'manifest-and-package-hash'
       || ![4, 5].includes(report.packageFormat) || report.modelProtocol !== 4
       || !text(report.filename, 4096) || !text(report.packageName) || !text(report.buildTime, 128)
-      || !UUID.test(report.modelId ?? '') || !text(report.modelPrefix, 200)
+      || (resource ? report.kind !== resourceKind || report.modelId != null || report.modelPrefix != null :
+        report.kind !== undefined || !UUID.test(report.modelId ?? '') || !text(report.modelPrefix, 200))
       || !integer(report.sizeBytes) || !report.sizeBytes || report.sizeBytes > MAX_PACKAGE || !HASH.test(report.sha256 ?? '')
-      || !Array.isArray(report.artifacts) || !report.artifacts.length || report.artifacts.length > 256
+      || !Array.isArray(report.artifacts) || (resource ? report.artifacts.length !== 0 : !report.artifacts.length) || report.artifacts.length > 256
       || !Array.isArray(report.attachments) || !object(report.attachmentCounts) || !object(report.protocol)) invalid();
   const primaries = new Set();
   for (const artifact of report.artifacts) {
@@ -262,6 +303,8 @@ export function validateInspection(report) {
         || !artifact.files.includes(artifact.primary) || artifact.files.some((file) => !pathIsSafe(file) || file.includes('/'))
         || !((integer(artifact.ppoIteration) && integer(artifact.bcIteration))
           || (artifact.trainingStage === 'imitation' && artifact.ppoIteration === null && artifact.bcIteration === null))) invalid();
+    const prefix = artifact.vocabularyPrefix;
+    if (prefix !== undefined && (!integer(prefix?.cardCount) || prefix.cardCount >= report.protocol.cardCount || !HASH.test(prefix.cardVocabHash ?? ''))) invalid();
     primaries.add(artifact.primary);
   }
   let count = 0;
@@ -277,10 +320,19 @@ export function validateInspection(report) {
     if (!integer(report.protocol[key])) invalid();
   }
   for (const key of ['schemaHash', 'cardVocabHash', 'semanticLookupHash']) if (!HASH.test(report.protocol[key] ?? '')) invalid();
+  if (resource) {
+    const {protocol:p,assets:a}=report;
+    if (!/\.gkg$/i.test(report.filename) || report.sizeBytes > 2048*MiB || !object(a)
+        || !['sources','staples','hashMapping','provenance','compatibility'].every(k=>typeof a[k]==='boolean')
+        || ((a.hashMapping || a.provenance) && !a.sources)
+        || report.cardCount !== p.cardCount || !p.cardCount || report.capacity !== p.cardVocabSize || report.capacity < report.cardCount+10
+        || report.cardVocabHash !== p.cardVocabHash || p.semanticLookupCardCount !== p.cardCount || p.semanticLookupFormatVersion !== 1
+        || (resourceKind==='deck'&&!report.attachmentCounts.decks)) invalid();
+  }
   return report;
 }
 
-export async function inspectGkg(blob, { onProgress, signal, filename = blob?.name ?? 'package.gkg' } = {}) {
+export async function inspectGkg(blob, { onProgress, signal, resourceKind, filename = blob?.name ?? 'package.gkg' } = {}) {
   abort(signal);
   if (!blob || typeof blob.slice !== 'function' || !integer(blob.size) || blob.size < 22 || blob.size > MAX_PACKAGE) {
     fail('file', '请选择完整的 GKG 文件，包体不能超过 64 GiB', 'Select a complete GKG file no larger than 64 GiB');
@@ -309,7 +361,7 @@ export async function inspectGkg(blob, { onProgress, signal, filename = blob?.na
       fail('manifest', 'GKG 缺少根目录 manifest.json 或 ZIP 索引不完整', 'The GKG lacks a root manifest.json or has an incomplete ZIP directory');
     }
     const { manifest, size } = await readManifest(entries.get('manifest.json'), signal);
-    description = describeManifest(manifest, entries, size);
+    description = describeManifest(manifest, entries, size, resourceKind);
     onProgress?.({ phase: 'manifest', loaded: 1, total: 1 });
   } catch (error) {
     if (error instanceof GkgInspectionError || signal?.aborted || error?.name === 'AbortError') throw error;
@@ -319,5 +371,5 @@ export async function inspectGkg(blob, { onProgress, signal, filename = blob?.na
   return validateInspection({
     schemaVersion: 1, filename, ...description, sizeBytes: blob.size, sha256: digest,
     inspection: 'manifest-and-package-hash',
-  });
+  }, description.kind);
 }

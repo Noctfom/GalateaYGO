@@ -1,0 +1,146 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import Icon from '../../../components/Icon.astro';
+import FollowVocabulary from '../../../components/FollowVocabulary.astro';
+import {resources,resourceFormat,ownerKey,environmentManifest} from '../../../lib/resource-catalog';
+import {facetLabels,mainBranch} from '../../../lib/resources.mjs';
+import {text as t,path,formatBytes,type Lang} from '../../../lib/catalog';
+export function getStaticPaths(){return ['zh','en'].map(lang=>({params:{lang}}));}
+const lang=Astro.params.lang as Lang;
+const types=[['all','全部','All'],['vocabulary','词表与语义','Vocabulary & semantics'],['deck','卡组','Decks'],['following','我的关注','Following']];
+// 每个版本单独匹配，避免新词表的标签命中旧版语义包
+const searchVersions=(item:typeof resources[number])=>item.releases.map(r=>{
+  const info=r.technical;
+  const env=environmentManifest(item,r);
+  const scopes=[info.packageFormat?'semantics':'',info.assets?.sources?'sources':'',
+    env.decks.length?'collection':'',r.facets.vocabulary,r.facets.diyCards?'diyCards':'',r.facets.diyEnvironment?'diyEnvironment':''];
+  const search=[item.id,'@'+item.author.name,r.name,r.label,r.summary.zh,r.summary.en,resourceFormat(r),
+    info.filename,info.cardVocabHash,info.protocol?.semanticLookupHash,r.sha256,env.declaredDatabaseSha256,
+    ...env.decks.map(d=>d.path),...Object.values(r.environment??{}),...facetLabels(r.facets,'zh'),...facetLabels(r.facets,'en')];
+  return {id:r.id,label:r.label+' · '+resourceFormat(r),scopes:scopes.filter(Boolean),search:search.join(' ').toLowerCase()};
+});
+---
+<Layout lang={lang} active="resources" title={t(lang,'资源库','Resources')}>
+<div class="container page-content library">
+  <div class="intro">
+    <div class="page-heading"><div class="eyebrow">GALATEA / LIBRARY</div><h1>{t(lang,'资源库','Resources')}</h1>
+      <p>{t(lang,'跟进词表与语义更新，查找卡组和配套环境。支持单文件和无模型 GKG 包。','Follow vocabulary and semantic releases. Find decks and their formats as individual files or GKG bundles without weights.')}</p></div>
+    <div class="add"><a class="button button-primary button-small" href={path(lang,'publish')+'?type=vocabulary'}>+ {t(lang,'发布词表与语义','Publish vocabulary')}</a>
+      <a class="button button-outline button-small" href={path(lang,'publish')+'?type=deck'}>+ {t(lang,'发布卡组','Publish deck')}</a></div>
+  </div>
+  <div class="search-tools">
+    <label class="search-box"><Icon name="search" size={18}/><input type="search" id="resource-query" aria-label={t(lang,'搜索资源','Search resources')} placeholder={t(lang,'搜索作者、卡组、环境、映射摘要…','Search author, deck, format or digest…')}/></label>
+    <select id="resource-filter" aria-label={t(lang,'筛选资源','Filter resources')}>
+      <option value="">{t(lang,'全部来源与环境','All sources and formats')}</option>
+      <option value="semantics">{t(lang,'含编译语义','Compiled semantics')}</option>
+      <option value="sources">{t(lang,'含知识库与代码向量','Knowledge base and vectors')}</option>
+      <option value="collection">{t(lang,'含卡组的 GKG','GKG with decks')}</option>
+      <option value="core">{t(lang,'Core 主线','Core mainline')}</option>
+      <option value="independent">{t(lang,'独立词表','Independent vocabulary')}</option>
+      <option value="diyCards">{t(lang,'DIY 卡','Custom cards')}</option>
+      <option value="diyEnvironment">{t(lang,'DIY 环境','Custom format')}</option>
+    </select>
+  </div>
+  <div class="catalog-filters">
+    <div class="filter-tabs">{types.map(([id,zh,en])=><button data-kind={id} aria-pressed={id==='all'} class:list={{selected:id==='all'}}>{t(lang,zh,en)}{id==='following'&&<span id="updates" hidden></span>}</button>)}</div>
+    <small role="status" id="resource-count"></small>
+  </div>
+  <p class="help" id="subscription-help" hidden>{t(lang,'关注记录保存在当前浏览器。打开词表详情可关注该作者的所有词表，或将 Atom 链接添加到订阅阅读器。','Follows are saved in this browser. Open a vocabulary to follow its author or add its Atom feed to a reader.')}</p>
+  <section class="rows">
+    {resources.map(item=>{
+      const r=item.releases[0],vocab=item.kind==='vocabulary',info=r.technical;
+      const href=path(lang,'resources/'+item.id);
+      return <article data-resource={item.kind} data-vocab={vocab?item.id:undefined} data-owner={item.author.name.toLowerCase()} data-latest={r.id}
+          data-versions={JSON.stringify(searchVersions(item))}>
+        <a href={href} class:list={['stamp',{deck:!vocab}]} aria-hidden="true" tabindex="-1"><Icon name={vocab?'layers':'cube'} size={26}/><b>{resourceFormat(r)}</b></a>
+        <div class="row-info">
+          <div class="meta"><span>{item.id===mainBranch?t(lang,'Core 主线','Core mainline'):vocab?t(lang,'社区词表','Community vocabulary'):t(lang,'社区卡组','Community deck')}</span><span>·</span><a href={path(lang,'authors/'+ownerKey(item))}>@{item.author.name}</a><span data-unread hidden>{t(lang,'有更新','Updated')}</span></div>
+          <h2><a href={href}>{r.name}</a></h2>
+          <a class="history-match" hidden href={href}></a>
+          <p>{r.summary[lang]}</p>
+          <div class="tag-row">
+            {info.packageFormat&&<span class="tag bundle">{resourceFormat(r)} · {info.assets?.sources?t(lang,'含语义源文件','Includes sources'):t(lang,'编译语义','Compiled semantics')}</span>}
+            {facetLabels(r.facets,lang).slice(0,5).map(tag=><span class="tag">{tag}</span>)}</div>
+        </div>
+        <div class="facts">
+          <span class="latest-label" hidden>{t(lang,'最新版本','Latest release')} · {r.label}</span>
+          <strong>{vocab?info.cardCount?.toLocaleString('en-US'):info.packageFormat?info.attachmentCounts?.decks:[info.main,info.extra,info.side].join(' / ')}</strong>
+          <span>{vocab?t(lang,'张卡','cards'):info.packageFormat?t(lang,'副卡组','decks'):t(lang,'主 / 额外 / 副','main / extra / side')} · {formatBytes(r.sizeBytes,lang)}</span>
+          <span>{r.createdAt} · {item.releases.length} {t(lang,'个版本',item.releases.length===1?'version':'versions')}</span>
+        </div>
+        <div class="row-actions">{vocab&&<FollowVocabulary resource={item} lang={lang}/>}<a class="text-link" href={href}>{t(lang,'查看版本','View releases')} <Icon name="arrow" size={15}/></a></div>
+      </article>;
+    })}
+  </section>
+  <div id="no-resources" class="empty-state" hidden>
+    <h2>{t(lang,'暂无匹配的资源','No matching resources')}</h2>
+    <p>{t(lang,'可以调整筛选，或从词表详情页关注分支和作者。','Change the filters or open a vocabulary to follow its branch or author.')}</p>
+    <button id="resource-reset" class="button button-outline">{t(lang,'查看全部','Show all')}</button>
+  </div>
+</div>
+</Layout>
+<style>
+.intro,.add,.search-tools,.meta{display:flex;align-items:center;gap:12px}.intro{justify-content:space-between}.add{flex-wrap:wrap}
+.search-tools{margin:10px 0 7px}.search-tools select{border:1px solid #ddd9e3;border-radius:7px;background:white;color:var(--ink);font-size:13px;padding:0 16px;min-height:49px}
+.library .catalog-filters{margin-top:10px}.catalog-filters small,.meta,.facts,.help{font-size:12px;color:var(--muted)}
+.meta{gap:7px;flex-wrap:wrap}.meta span:first-child,.meta a:hover{color:var(--purple)}[data-unread],#updates{background:#ede8fa;color:var(--purple-dark);border-radius:9px;padding:1px 7px;font-size:11px}#updates{margin-left:6px}
+.help{margin-top:18px}.rows{margin-top:20px;display:grid;gap:14px}
+article{display:grid;grid-template-columns:75px minmax(0,1fr) 185px auto;gap:24px;align-items:center;border:1px solid var(--line);background:white;padding:25px 28px;border-radius:12px;overflow-wrap:anywhere}
+.stamp{display:grid;justify-items:center;gap:12px;padding:19px 0 14px;border:1px solid #dacfeb;border-radius:6px;background:linear-gradient(135deg,#f8f6fc,#eae2f6);color:var(--purple);box-shadow:inset 0 0 0 4px #ffffff73}
+.stamp.deck{color:#427361;border-color:#cce0d7;background:linear-gradient(135deg,#f5faf8,#d8ede4)}.stamp b{font-size:10px;letter-spacing:2px}
+.history-match{font-weight:600;color:var(--purple-dark);font-size:13px}.history-match:hover{text-decoration:underline}.bundle{background:#ebe3fb;color:var(--purple-dark)}.row-info h2{margin:5px 0;font-size:20px;font-weight:550}.row-info h2 a:hover{color:var(--purple)}.row-info p{font-size:12px}.row-info .tag-row{margin:12px 0 0}
+.facts,.row-actions{display:grid;gap:5px}.facts{border-left:1px solid var(--line);padding-left:22px}.facts strong{font:24px var(--serif);color:var(--ink)}.row-actions{justify-items:center;gap:14px}.row-actions a{font-size:12px}
+@media(max-width:900px){article{grid-template-columns:57px minmax(0,1fr) auto;gap:17px}.intro{display:block}.search-tools{margin-top:22px}.facts{grid-column:2/-1;padding:0;border:0;display:flex;flex-wrap:wrap;gap:8px;font-size:11px}.facts strong{font:600 12px var(--sans)}.row-actions{grid-row:1;grid-column:3}}
+@media(max-width:600px){.intro .page-heading{margin-bottom:17px}.add a{font-size:12px}.search-tools{display:grid;gap:8px}.search-tools select{min-height:38px}.filter-tabs{gap:15px;flex-wrap:wrap}article{grid-template-columns:1fr;padding:18px;gap:15px}.stamp{display:none}.row-actions,.facts{grid-column:auto;grid-row:auto}.row-actions{display:flex;justify-content:space-between}.row-info h2{font-size:18px}.facts{gap:4px 8px}.search-box input{min-width:0}}
+</style>
+<script>
+const query=document.querySelector<HTMLInputElement>('#resource-query')!;
+const filter=document.querySelector<HTMLSelectElement>('#resource-filter')!;
+const buttons=[...document.querySelectorAll<HTMLButtonElement>('[data-kind]')];
+type Version={id:string;label:string;scopes:string[];search:string};
+const entries=[...document.querySelectorAll<HTMLElement>('[data-resource]')].map(entry=>({
+  entry,versions:JSON.parse(entry.dataset.versions!) as Version[],
+  links:[...entry.querySelectorAll<HTMLAnchorElement>('.stamp,h2 a,.history-match,.row-actions .text-link')],
+  href:entry.querySelector<HTMLAnchorElement>('h2 a')!.getAttribute('href')!,
+}));
+const params=new URLSearchParams(location.search);
+const zh=document.documentElement.lang==='zh-CN';
+let kind=buttons.find(el=>el.dataset.kind===params.get('type'))?.dataset.kind??'all';
+query.value=params.get('q')??'';
+filter.value=params.get('scope')??'';
+if(filter.selectedIndex<0)filter.value='';
+function render(){
+  let count=0;
+  const words=query.value.toLowerCase().trim().split(/\s+/);
+  for(const {entry,versions,links,href} of entries){
+    const eligible=kind==='all'||entry.dataset.resource===kind||kind==='following'&&entry.dataset.following==='true';
+    const match=eligible&&versions.find(v=>(!filter.value||v.scopes.includes(filter.value))&&words.every(word=>v.search.includes(word)));
+    entry.hidden=!match;
+    if(!match)continue;
+    count++;
+    const earlier=match.id!==entry.dataset.latest;
+    const hint=entry.querySelector<HTMLAnchorElement>('.history-match')!;
+    hint.hidden=entry.querySelector<HTMLElement>('.latest-label')!.hidden=!earlier;
+    hint.textContent=earlier?(zh?'匹配历史版本 · ':'Matching earlier release · ')+match.label+' ↗':'';
+    for(const link of links)link.href=earlier?href+'?version='+encodeURIComponent(match.id):href;
+  }
+  for(const button of buttons){
+    const selected=button.dataset.kind===kind;button.setAttribute('aria-pressed',String(selected));button.classList.toggle('selected',selected);
+  }
+  const unread=document.querySelectorAll('[data-unread]:not([hidden])').length;
+  const badge=document.querySelector<HTMLElement>('#updates')!;
+  badge.hidden=!unread;badge.textContent=String(unread);
+  document.querySelector<HTMLElement>('#subscription-help')!.hidden=kind!=='following';
+  document.querySelector<HTMLElement>('#no-resources')!.hidden=count>0;
+  document.querySelector('#resource-count')!.textContent=count+(zh?' 项资源':count===1?' resource':' resources');
+  const next=new URL(location.href);
+  for(const [key,value] of Object.entries({q:query.value,scope:filter.value,type:kind==='all'?'':kind}))
+    value?next.searchParams.set(key,value):next.searchParams.delete(key);
+  history.replaceState({},'',next);
+}
+buttons.forEach(button=>button.addEventListener('click',()=>{kind=button.dataset.kind!;render();}));
+query.addEventListener('input',render);filter.addEventListener('change',render);
+document.querySelector('#resource-reset')!.addEventListener('click',()=>{query.value=filter.value='';kind='all';render();});
+window.addEventListener('galatea:following',render);
+render();
+</script>

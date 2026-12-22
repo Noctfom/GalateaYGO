@@ -4,7 +4,7 @@ import Icon from '../components/Icon.astro';
 import { demoMode, text as t, path, type Lang } from '../lib/catalog';
 const { title = 'GalateaYGO', description, lang = 'zh', active = 'home' } = Astro.props as { title?: string, description?: string, lang: Lang, active?: string };
 const route = /^\/(zh|en)\//.test(Astro.url.pathname) ? Astro.url.pathname.replace(/^\/(zh|en)\/?/, '') : '';
-const nav = [{id:'home',slug:'',zh:'首页',en:'Home'},{id:'models',slug:'models',zh:'模型广场',en:'Models'},{id:'play',slug:'play',zh:'客户端下载',en:'Get Play'},{id:'docs',slug:'docs',zh:'文档',en:'Docs'},{id:'community',slug:'community',zh:'社区',en:'Community'}];
+const nav = [{id:'home',slug:'',zh:'首页',en:'Home'},{id:'models',slug:'models',zh:'模型广场',en:'Models'},{id:'resources',slug:'resources',zh:'资源库',en:'Resources'},{id:'play',slug:'play',zh:'客户端下载',en:'Get Play'},{id:'docs',slug:'docs',zh:'文档',en:'Docs'},{id:'community',slug:'community',zh:'社区',en:'Community'}];
 ---
 <!doctype html>
 <html lang={lang === 'zh' ? 'zh-CN' : 'en'}>
@@ -21,13 +21,18 @@ const nav = [{id:'home',slug:'',zh:'首页',en:'Home'},{id:'models',slug:'models
     <header class="site-header"><div class="container header-inner">
       <a href={path(lang)} class="brand" aria-label="GalateaYGO"><span class="brand-mark"><span></span></span><span>Galatea<span class="brand-ygo">YGO</span><small>OPEN MODEL COMMUNITY</small></span></a>
       <nav class="main-nav" aria-label={t(lang,'主导航','Main navigation')}>{nav.map(item => <a href={path(lang,item.slug)} class:list={{active:active===item.id}} aria-current={active===item.id?'page':undefined}>{t(lang,item.zh,item.en)}</a>)}</nav>
-      <div class="header-actions"><a class="language-link" href={path(lang==='zh'?'en':'zh',route)} aria-label={t(lang,'切换为英文','Switch to Chinese')}><Icon name="globe" size={16}/>{lang==='zh'?'EN':'中文'}</a><a class="button button-small button-dark publish-nav" href={path(lang,'publish')}><span>+</span>{t(lang,'发布模型','Publish')}</a></div>
+      <div class="header-actions"><a class="language-link" href={path(lang==='zh'?'en':'zh',route)} aria-label={t(lang,'切换为英文','Switch to Chinese')}><Icon name="globe" size={16}/>{lang==='zh'?'EN':'中文'}</a><a class="button button-small button-dark publish-nav" href={path(lang,'publish')}><span>+</span>{t(lang,'发布','Publish')}</a></div>
     </div></header>
     {demoMode && <div class="preview-strip"><div class="container"><span class="status-dot"></span>{t(lang,'开发预览','Development preview')}<span class="preview-divider">/</span>{t(lang,'目录含示例模型，用于体验页面与操作','The catalog includes example models for previewing the experience')}</div></div>}
     <main id="main"><slot/></main>
     <footer class="site-footer"><div class="container footer-top"><div><a href={path(lang)} class="footer-brand">GalateaYGO<span>✦</span></a><p>{t(lang,'让每一种对局思路，都有生长的空间','A place for every way of thinking about a duel')}</p></div><div class="footer-links"><a href={path(lang,'play')}>Galatea Play</a><a href={path(lang,'docs')}>{t(lang,'使用文档','Documentation')}</a><a href="https://github.com/Noctfom/Galatea-Core" target="_blank" rel="noopener noreferrer">Galatea Core <Icon name="external" size={12}/></a><a href="https://github.com/Noctfom/Galatea-Link" target="_blank" rel="noopener noreferrer">Galatea Link <Icon name="external" size={12}/></a><a href={path(lang,'community')}>{t(lang,'参与社区','Join the community')}</a><a href={path(lang,'publish')}>{t(lang,'发布指南','Publishing guide')}</a></div></div><div class="container footer-bottom"><span>© 2026 GalateaYGO · {t(lang,'独立模型社区','Independent model community')}</span><span>{t(lang,'模型由作者托管 · 浏览与下载无需登录','Author-hosted models · Browse and download without an account')}</span></div></footer>
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
     <script>
+      document.querySelector<HTMLAnchorElement>('.language-link')?.addEventListener('click',event=>{
+        const link = event.currentTarget as HTMLAnchorElement;
+        link.search=location.search;
+        link.hash=location.hash;
+      });
       const toast = document.querySelector('#toast') as HTMLElement;
       let toastTimer: ReturnType<typeof setTimeout>;
       window.addEventListener('galatea:toast', ((event: CustomEvent) => { toast.textContent = event.detail; toast.classList.add('visible'); clearTimeout(toastTimer); toastTimer=setTimeout(()=>toast.classList.remove('visible'),3000); }) as EventListener);

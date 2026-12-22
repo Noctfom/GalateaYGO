@@ -1,0 +1,72 @@
+---
+import Layout from '../../../layouts/Layout.astro';
+import Icon from '../../../components/Icon.astro';
+import FollowVocabulary from '../../../components/FollowVocabulary.astro';
+import {authors,kindOf,resourceFormat,type Resource} from '../../../lib/resource-catalog';
+import {path,text as t,type Lang} from '../../../lib/catalog';
+export function getStaticPaths(){
+  return ['zh','en'].flatMap(lang=>authors.map(author=>({params:{lang,login:author.key},props:{author}})));
+}
+const lang=Astro.params.lang as Lang;
+const {author}=Astro.props as {author:typeof authors[number]};
+const {items,key,login}=author;
+const first=items.find(item=>kindOf(item)==='vocabulary') as Resource|undefined;
+const kinds={model:t(lang,'模型','Models'),vocabulary:t(lang,'词表与语义','Vocabularies'),deck:t(lang,'卡组','Decks')};
+const timeline=items.flatMap(item=>item.releases.map(release=>({
+  date:release.createdAt,id:release.id,kind:kindOf(item),name:'name' in item?item.name:'name' in release?release.name:'',
+  label:release.label,format:'technical' in release&&'name' in release?resourceFormat(release):'GKG '+release.technical?.packageFormat,
+  url:'kind' in item?path(lang,'resources/'+item.id)+'?version='+release.id:path(lang,'models/'+item.slug)+'?release='+release.id,
+}))).sort((a,b)=>b.date.localeCompare(a.date));
+---
+<Layout lang={lang} active="community" title={'@'+login}>
+  <div class="container page-content author-page">
+    <div class="breadcrumbs"><a href={path(lang,'community')}>{t(lang,'社区','Community')}</a><Icon name="chevron" size={12}/>{t(lang,'开发者主页','Developer')}</div>
+    <div class="identity">
+      <div>
+        <div class="eyebrow">GALATEA / DEVELOPER</div>
+        <h1>@{login}</h1>
+        <a class="text-link" href={'https://github.com/'+login} target="_blank" rel="noopener noreferrer">GitHub <Icon name="external" size={14}/></a>
+      </div>
+      {first&&<div class="subscription" data-vocab={first.id} data-latest={first.releases[0].id} data-owner={key}>
+        <FollowVocabulary resource={first} lang={lang} detail authorOnly/>
+        <small>{t(lang,'关注记录仅保存在当前浏览器。可在资源库查看新版本。','Follows are saved in this browser. Check Resources for updates.')}</small>
+      </div>}
+    </div>
+    <div class="split">
+      <section><h2>{t(lang,'发布项目','Projects')}</h2>
+        {Object.entries(kinds).map(([kind,label])=>{
+          const group=items.filter(item=>kindOf(item)===kind);
+          return group.length>0&&<div class="group">
+            <h3>{label}<span>{group.length}</span></h3>
+            {group.map(item=><a class="project" href={path(lang,'kind' in item?'resources/'+item.id:'models/'+item.slug)}>
+              <div><strong>{'kind' in item?item.releases[0].name:item.name}</strong>
+                <p>{('kind' in item?item.releases[0].summary:item.summary)[lang]}</p>
+                <small>{item.releases[0].label} · {item.updatedAt}</small>
+              </div>
+              <Icon name="arrow" size={17}/>
+            </a>)}
+          </div>;
+        })}
+      </section>
+      <section class="recent"><h2>{t(lang,'最近发布','Recent releases')}</h2>
+        {timeline.slice(0,12).map(row=><a class="release" href={row.url}>
+          <small>{row.date} · {row.format}</small>
+          <strong>{row.name} · {row.label}</strong>
+        </a>)}
+      </section>
+    </div>
+  </div>
+</Layout>
+<style>
+.author-page{overflow-wrap:anywhere}.identity,.project,.group h3{display:flex;gap:16px;align-items:center;justify-content:space-between}
+.identity{padding:28px 0 32px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
+h1{font:500 clamp(32px,4vw,50px) var(--serif);margin:10px 0 12px}h2{font-size:20px;font-weight:550;margin:0 0 18px}
+.subscription{display:grid;gap:10px}.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(265px,33%);gap:32px;align-items:start;margin-top:28px}
+.group,.recent{background:#fff;border:1px solid var(--line);border-radius:10px;padding:22px 24px;margin-bottom:18px}
+.group h3{color:var(--purple);font-size:14px;margin-bottom:4px}.group h3 span{font:18px var(--serif)}
+.project,.release{padding:16px 0}.project:last-child,.release:last-child{padding-bottom:0}.project+.project,.release+.release{border-top:1px solid var(--line)}
+.project:hover strong,.release:hover strong{color:var(--purple)}.project strong{font-size:17px;font-weight:550}.project p{font-size:13px;margin:6px 0}
+.project svg{color:var(--purple);flex-shrink:0}small{color:var(--muted);font-size:12px;line-height:1.65}
+.recent{background:#f5f2fa}.recent h2{margin-bottom:0;font-size:17px}.release{display:grid;gap:5px}.release strong{font-size:14px;font-weight:500}
+@media(max-width:760px){.split{grid-template-columns:minmax(0,1fr);gap:6px}.group,.recent{padding:18px}}
+</style>

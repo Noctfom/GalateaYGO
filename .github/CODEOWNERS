@@ -2,3 +2,8 @@
 /registry/ @Noctfom
 /scripts/moderation/ @Noctfom
 /.github/ @Noctfom
+/scripts/prepare-submission.mjs @Noctfom
+/scripts/validate-registry.mjs @Noctfom
+/scripts/sync-core-vocab.mjs @Noctfom
+/src/lib/resources.mjs @Noctfom
+/src/lib/gkg.mjs @Noctfom

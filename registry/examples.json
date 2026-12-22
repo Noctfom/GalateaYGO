@@ -74,6 +74,7 @@
       "releases": [
         {
           "id": "preview-branded-r1",
+          "facets": {"decks":["烙印"],"environments":["OCG"],"tags":["Branded"],"diyCards":false,"diyEnvironment":false,"vocabulary":"core"},
           "label": "PPO 200 / BC 5 · 示例版本",
           "createdAt": "2026-11-05",
           "modelProtocol": 4,
@@ -109,6 +110,7 @@
       "releases": [
         {
           "id": "preview-light-r1",
+          "facets": {"decks":[],"environments":["DIY"],"tags":[],"diyCards":true,"diyEnvironment":true,"vocabulary":"independent"},
           "label": "迭代 120 · 示例版本",
           "createdAt": "2026-11-03",
           "modelProtocol": 4,

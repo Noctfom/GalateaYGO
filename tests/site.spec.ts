@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { fixture, manifest } from './support/gkg-fixture.mjs';
+import { fixture, manifest, bundle } from './support/gkg-fixture.mjs';
 
 test('发布表单本地读取真实包结构、拒绝非 HTTPS 地址并导出完整资料', async ({ page }) => {
   const errors: string[] = [];
@@ -17,7 +17,7 @@ test('发布表单本地读取真实包结构、拒绝非 HTTPS 地址并导出�
   await page.locator('[name=summary]').fill('用于测试发布资料导出');
   await page.locator('[name=author]').fill('ExampleAuthor');
   await page.locator('[name=license]').fill('MIT');
-  await page.locator('[name=downloadUrl]').fill('https://example.com/model.gkg');
+  await page.locator('[name=downloadUrl]').fill('https://github.com/ExampleAuthor/models/releases/download/v1/model.gkg');
   await page.locator('[name=sourceUrl]').fill('http://example.com/release');
   await page.getByRole('button', { name:'生成并保存投稿资料' }).click();
   await expect(page.locator('#form-feedback')).toContainText('HTTPS');
@@ -203,7 +203,7 @@ test('文档中心的四篇入门文档均有可阅读的页面', async ({ page 
 test('375 像素手机视口保留导航且主要页面没有横向溢出', async ({ page }) => {
   await page.route('https://api.github.com/**', route => route.fulfill({ json: [] }));
   await page.setViewportSize({ width: 375, height: 812 });
-  for (const path of ['/zh/', '/zh/play/', '/en/play/', '/zh/models/', '/zh/models/example-general/', '/zh/docs/', '/zh/publish/', '/zh/community/']) {
+  for (const path of ['/zh/', '/zh/play/', '/en/play/', '/zh/models/', '/zh/models/example-general/', '/zh/docs/', '/zh/publish/', '/zh/resources/', '/zh/resources/core-main/', '/en/resources/', '/en/publish/', '/zh/community/']) {
     await page.goto(path);
     const en = path.startsWith('/en/');
     const navigation = page.getByRole('navigation', {name: en ? 'Main navigation' : '主导航'});
@@ -269,4 +269,119 @@ test('Play 查询失败可重试，缺失摘要不给链接，正式版显示文
   await expect(page.locator('#filename')).toHaveText(playFile);
   await expect(page.locator('#digest')).toHaveText('a'.repeat(64));
   await expect(page.locator('#hash [data-copy]')).toHaveAttribute('data-copy','a'.repeat(64));
+});
+
+test('模型的卡组和环境筛选可以叠加，切换语言保留筛选条件',async({page})=>{
+  await page.goto('/zh/models/');
+  await page.locator('[data-facet=deck]').selectOption('烙印');
+  await page.locator('[data-facet=environment]').selectOption('OCG');
+  await expect(page.locator('[data-model-card]:visible')).toHaveCount(1);
+  await page.locator('.language-link').click();
+  await expect(page.locator('[data-facet=deck]')).toHaveValue('烙印');
+  await page.locator('[data-facet=diy]').selectOption('cards');
+  await expect(page.locator('[data-model-card]:visible')).toHaveCount(0);
+  await page.locator('#clear-all').click();
+  await page.locator('[data-facet=vocabulary]').selectOption('independent');
+  await expect(page.locator('[data-model-card]:visible')).toHaveCount(1);
+});
+
+test('资源库保留分支和作者关注，历史链接精确定位且缺失版本不能误下载',async({page})=>{
+  await page.goto('/zh/resources/');
+  await page.locator('#resource-query').fill('@Noctfom');
+  await page.locator('[data-follow=branch-core-main]').click();
+  await page.locator('[data-kind=following]').click();
+  await page.reload();
+  await expect(page.locator('[data-vocab=core-main]')).toBeVisible();
+  await page.locator('[data-vocab=core-main] h2 a').click();
+  await expect(page.locator('[data-follow=branch-core-main]')).toHaveAttribute('aria-pressed','true');
+  await page.locator('[data-follow=author-noctfom]').click();
+  await page.locator('[data-follow=branch-core-main]').click();
+  await page.locator('#version').selectOption({index:1});
+  const id=await page.locator('#version').inputValue();
+  await page.reload();
+  await expect(page.locator('[data-version]:visible')).toHaveAttribute('data-version',id);
+  await expect(page.locator('[data-version]:visible .file a')).toHaveAttribute('href',new RegExp('/'+id+'/card_vocab.json$'));
+  await page.goto('/en/resources/?type=following');
+  await expect(page.locator('[data-vocab=core-main]')).toBeVisible();
+  await page.goto('/en/resources/core-main/?version=withdrawn');
+  await expect(page.locator('#lost')).toBeVisible();
+  await expect(page.locator('.file a:visible')).toHaveCount(0);
+  await page.goto('/zh/models/example-general/?release=withdrawn');
+  await expect(page.locator('#missing-release')).toBeVisible();
+  await expect(page.locator('[data-release-panel]:visible')).toHaveCount(0);
+});
+
+test('单文件投稿校验格式并生成资源分支，切换类型后不沿用旧文件',async({page})=>{
+  await page.goto('/zh/publish/?type=deck');
+  const file=page.locator('#gkg-file');
+  await expect(file).toHaveAttribute('accept','.ydk,.gkg');
+  await file.setInputFiles({name:'test.ydk',mimeType:'text/plain',buffer:Buffer.from('#main\n12\n12\n#extra\n4\n!side\n')});
+  await expect(page.locator('#package-facts')).toContainText('2 / 1 / 0');
+  await expect(page.locator('[name=category]')).toBeHidden();
+  await expect(page.locator('#artifact-select')).toBeHidden();
+  for(const [key,value] of Object.entries({name:'示例卡组',slug:'study',author:'Author',releaseLabel:'v1',summary:'投稿测试',
+    decks:'烙印,自奏',environments:'OCG',license:'MIT',sourceUrl:'https://github.com/Author/decks/releases/tag/v1',
+    downloadUrl:'https://github.com/Author/decks/releases/download/v1/test.ydk'})){
+    await page.locator('[name='+key+']').fill(value);
+  }
+  await page.locator('[name=diyEnvironment]').check();
+  const downloading=page.waitForEvent('download');
+  await page.locator('button[type=submit]').click();
+  const draft=JSON.parse(await readFile((await (await downloading).path())!,'utf8'));
+  expect(draft.resource.id).toBe('author--study');
+  expect(draft.resource.releases[0].facets.diyEnvironment).toBe(true);
+  await page.locator('[value=vocabulary]').check();
+  await expect(page.locator('#submission-result')).toBeHidden();
+  await expect(file).toHaveValue('');
+  await expect(file).toHaveAttribute('accept','.json,.gkg');
+  await file.setInputFiles({name:'invalid.json',mimeType:'application/json',buffer:Buffer.from('{}')});
+  await expect(page.locator('#package-status')).toContainText('Core');
+  await expect(page.locator('#package-summary')).toBeHidden();
+  await expect(page.locator('[name=summary]')).toHaveValue('');
+  await page.locator('[name=kind][value=deck]').check();
+  await expect(page.locator('[name=summary]')).toHaveValue('投稿测试');
+  await expect(page.locator('[name=diyEnvironment]')).toBeChecked();
+  await expect(file).toHaveValue('');
+});
+
+
+test('无模型包按投稿类型显示语义、卡组和环境声明',async({page})=>{
+  await page.goto('/zh/publish/?type=vocabulary');
+  const file=page.locator('#gkg-file');
+  const upload=async(version:number)=>file.setInputFiles({name:'resource.gkg',mimeType:'application/octet-stream',buffer:Buffer.from(await (await bundle(version)).arrayBuffer())});
+  await expect(file).toHaveAttribute('accept','.json,.gkg');
+  await upload(4);
+  await expect(page.locator('#package-facts')).toContainText('编译语义');
+  await expect(page.locator('#artifact-select')).toBeHidden();
+  await page.locator('.environment-fields summary').click();
+  await page.locator('input[name=database]').fill('test db');
+  await page.locator('[value=deck]').check();
+  await upload(4);
+  await expect(page.locator('#package-status')).toContainText('至少');
+  await upload(5);
+  await expect(page.locator('#package-facts')).toContainText('卡组 1');
+  await expect(page.locator('input[name=database]')).toHaveValue('');
+  await page.locator('[value=vocabulary]').check();
+  await expect(page.locator('input[name=database]')).toHaveValue('test db');
+  await page.locator('[name=kind][value=model]').check();
+  await upload(4);
+  await expect(page.locator('#package-status')).toContainText('没有权重');
+  await expect(page.locator('#package-summary')).toBeHidden();
+});
+
+test('开发者主页按账号关注，公开索引只包含正式项目',async({page})=>{
+  await page.goto('/zh/community/');
+  await page.locator('.developers a[href="/zh/authors/noctfom/"]').click();
+  await expect(page.locator('h1')).toHaveText('@Noctfom');
+  await expect(page.locator('.project[href*="example-"]')).toHaveCount(0);
+  await page.locator('[data-follow=author-noctfom]').click();
+  await page.goto('/zh/resources/?type=following');
+  await expect(page.locator('[data-vocab=core-main]')).toBeVisible();
+  const index=await (await page.request.get('/catalog/subscriptions-v1.json')).json();
+  expect(index.projects.some((entry:any)=>entry.id.startsWith('preview-'))).toBe(false);
+  const core=index.projects.find((entry:any)=>entry.id==='core-main');
+  const env=await (await page.request.get(core.releases[0].manifest)).json();
+  expect(env.releaseId).toBe(core.latestReleaseId);
+  expect(env.file.type).toBe('json');
+  expect(env.semantics).toBeNull();
 });

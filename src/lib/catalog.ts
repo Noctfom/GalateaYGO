@@ -3,7 +3,14 @@ import examples from '../../registry/examples.json';
 
 export type Lang = 'zh' | 'en';
 type Localized = { zh: string; en: string };
+export type Facets = {
+  decks:string[]; environments:string[]; tags:string[]; vocabulary:'core'|'independent'|'unspecified';
+  diyCards:boolean; diyEnvironment:boolean;
+};
+export type Environment = {database?:string; scripts?:string; banlist?:string};
 export type Release = {
+  environment?: Environment;
+  facets?: Facets;
   id: string; label: string; createdAt: string; modelProtocol: number; packageFormat: number;
   ppoIteration: number; bcIteration: number; format: string; sizeBytes: number | null;
   sha256: string | null; url: string | null; attachments: string[]; notes: Localized;
@@ -27,5 +34,7 @@ export const categories = [
 ];
 export function formatBytes(size: number | null, lang: Lang) {
   if (size === null) return text(lang, '未提供', 'Not provided');
+  if (size < 1024) return size+' B';
+  if (size < 1048576) return (size/1024).toFixed(1)+' KiB';
   return size >= 1073741824 ? `${(size / 1073741824).toFixed(2)} GiB` : `${(size / 1048576).toFixed(1)} MiB`;
 }

@@ -21,7 +21,10 @@ async function ready() {
     createdAt: '2026-11-07T01:00:00Z', issue: { number: 1 } };
   const report = { status: 'passed', sha256: inspection.sha256, sizeBytes: inspection.sizeBytes,
     policyHash: fingerprint(policy),
-    files: [{ path: 'manifest.json', sha256: 'a'.repeat(64) }] };
+    checks:['semantic-lookup'],
+    facts:{cardCount:inspection.protocol.cardCount,capacity:inspection.protocol.cardVocabSize,
+      cardVocabHash:inspection.protocol.cardVocabHash,semanticLookupHash:inspection.protocol.semanticLookupHash,deckCount:0},
+    files: ['manifest.json','card_vocab.json','semantic_lookup_v1.json','semantic_lookup_v1.npz'].map(path=>({path,sha256:'a'.repeat(64)})) };
   return { request, report, inspection };
 }
 

@@ -1,15 +1,15 @@
-name: 模型投稿 / Model submission
-description: 提交模型介绍与 GKG 发布信息 / Submit a model and its GKG release information
-title: "[Model] "
+name: 模型与资源投稿 / Model or resource
+description: 提交模型、词表与语义或卡组 / Submit a model, semantic resource or deck
+title: "[Catalog] "
 body:
   - type: markdown
     attributes:
       value: |
-        请从 GalateaYGO 投稿页复制完整 JSON 并粘贴到下方，模型文件继续保存在你的发布仓库
-        提交后由维护者核对发布来源并加入目录，提交 Issue 不会立即发布模型
+        请从 GalateaYGO 投稿页复制完整 JSON 并粘贴到下方，文件保存在你自己的 GitHub Release
+        提交后由维护者核对发布来源并加入目录，词表、语义包和卡组资源需由作者本人投稿
 
         Copy the complete JSON from the GalateaYGO submission page and paste it below
-        Keep model files in your release repository; a maintainer reviews the submission before listing it
+        Keep files in GitHub Releases. Only the author can submit vocabularies, semantic packages or decks.
   - type: textarea
     id: submission
     attributes:

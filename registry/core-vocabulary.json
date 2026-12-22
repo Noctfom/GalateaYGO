@@ -1,0 +1,44 @@
+[
+  {
+    "commit": "66b5fdf8c9c6972380ebbd3d2a84c6818046b219",
+    "createdAt": "2026-12-07",
+    "technical": {
+      "schemaVersion": 1,
+      "kind": "vocabulary",
+      "filename": "card_vocab.json",
+      "sizeBytes": 353613,
+      "sha256": "3b80f648783c0e022a3174036159581b290d3c2378c9b02f9c52928854f65361",
+      "cardVocabHash": "72dd9cfbd8078eeed239ea9fdbbc195f196f38c75f0e80e8734cd443ff031b6e",
+      "cardCount": 15250,
+      "capacity": 20000
+    }
+  },
+  {
+    "commit": "89492acef08234ef0d83839fd659ec3ff07d68d2",
+    "createdAt": "2026-11-01",
+    "technical": {
+      "schemaVersion": 1,
+      "kind": "vocabulary",
+      "filename": "card_vocab.json",
+      "sizeBytes": 349384,
+      "sha256": "1748f6addd5de83ae70dfe0632c709ad34f88608e84e966725b57f5bc52516b6",
+      "cardVocabHash": "083e772dce8d6de7cf35ef1aac14d3a9eb6b430abf169dfb12d2733a328ff17d",
+      "cardCount": 15073,
+      "capacity": 20000
+    }
+  },
+  {
+    "commit": "925e98f3d820c5dd37c78bc0bda8d8ceeebab162",
+    "createdAt": "2026-09-20",
+    "technical": {
+      "schemaVersion": 1,
+      "kind": "vocabulary",
+      "filename": "card_vocab.json",
+      "sizeBytes": 347181,
+      "sha256": "9f60c88b51d88a4ad55db7b0264881c353f18a92fc46ff52f7f7305da9af227d",
+      "cardVocabHash": "254d0e227de7233d741a3543491f283707a93ca1b6c23eeaf98c6a974689c2c6",
+      "cardCount": 14981,
+      "capacity": 20000
+    }
+  }
+]

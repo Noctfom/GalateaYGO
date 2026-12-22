@@ -1,10 +1,13 @@
+import { inspectResource } from './resources.mjs';
 import { inspectGkg } from './gkg.mjs';
 
 // 大包读取与摘要计算放在独立线程，取消时直接终止线程
-self.onmessage = async ({ data }: MessageEvent<File>) => {
+self.onmessage = async ({ data }: MessageEvent<{file: File,kind: string}>) => {
+  const {file,kind}=data;
   try {
-    const report = await inspectGkg(data, {
-      filename: data.name,
+    const inspect = /\.gkg$/i.test(file.name) ? inspectGkg : inspectResource;
+    const report = await inspect(file, {
+      filename: file.name,resourceKind:kind,
       onProgress: (progress: unknown) => self.postMessage({ type: 'progress', progress }),
     });
     self.postMessage({ type: 'complete', report });

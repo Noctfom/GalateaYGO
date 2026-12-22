@@ -68,6 +68,27 @@ export const guides: Guide[] = [
         },
       },
       {
+        title: { zh: '按分支查找词表', en: 'Find a vocabulary branch' },
+        body: {
+          zh: '在资源库搜索作者、卡组、环境或词表摘要。打开某一版可查看使用同一份卡密映射的模型包。多条分支可能沿用相同编号，仍要核对卡库、语义表和客户端要求。模型包已经携带词表，使用该包时一般无需另行下载。单独的 JSON 只有编号映射，不包含卡片脚本或语义向量。',
+          en: 'Search Resources by author, deck, format or mapping digest. Each release links to packages with that exact mapping. Several branches can share token IDs, so check the card database, semantic resources and client requirements. The GKG already includes its vocabulary. Standalone JSON contains IDs only, without card scripts or semantic vectors.',
+        },
+      },
+      {
+        title: { zh: '核对语义版本与环境', en: 'Check semantics and format' },
+        body: {
+          zh: '词表映射一致，说明卡密、编号和容量相同。旧卡的效果语义仍可能更新。打开具体版本的环境清单，对照编译语义与协议摘要，查看是否附带知识库、向量和卡组。卡库、脚本和禁限表版本由作者填写。客户端能否导入还取决于它支持的协议修订和卡片编码。',
+          en: 'Matching vocabularies share card codes, token IDs and capacity. Card semantics may still change. Check the version’s environment for semantic and protocol hashes, sources and decks. Database, script and banlist versions are supplied by the author. Check the protocol revision and card encoding your client supports.',
+        },
+      },
+      {
+        title: { zh: '关注更新', en: 'Follow updates' },
+        body: {
+          zh: '在词表详情页选择关注当前分支或该作者的全部词表。网站更新后，在资源库的“我的关注”查看更新标记。关注保存在浏览器内，清除网站数据会移除记录。也可复制分支或作者的 Atom 链接到订阅阅读器。查看新版本不会自动替换本机文件。',
+          en: 'Follow a branch or all vocabularies by its author. After a site update, check Following in Resources for new releases. Clearing site data removes local follows. You can also add a branch or author Atom URL to a feed reader. Viewing an update never replaces local files.',
+        },
+      },
+      {
         title: { zh: '比较胜率时，先看测试条件', en: 'Read the test conditions before comparing win rates' },
         body: {
           zh: '对手类型、双方卡组、测试局数、先后手分配、策略模式和温度都会影响结果。镜像 WindBot 对局、常规训练池对局和历史模型对局不能直接合并成同一个实力结论。没有评测报告时，应当把该条目视为尚未提供评测，而不是默认表现较差或较好。',
@@ -92,7 +113,7 @@ export const guides: Guide[] = [
   },
   {
     slug: 'publish-model',
-    title: { zh: '发布你的第一个模型', en: 'Publish your first model' },
+    title: { zh: '发布模型、词表与卡组', en: 'Publish models, vocabularies and decks' },
     summary: {
       zh: '准备发行文件、描述用途，让其他人能够找到并使用你的成果',
       en: 'Prepare release files and useful documentation so others can use your work.',
@@ -103,15 +124,29 @@ export const guides: Guide[] = [
       {
         title: { zh: '先准备可使用的发行文件', en: 'Prepare a usable release' },
         body: {
-          zh: '在 Core 中确认模型可以正常加载，按用途准备部署包或训练检查点。如果 ONNX 使用外置权重，需要同时提供对应文件。可将卡组、回放、说明和预设放入 GKG5；这些附件不会自动成为模型输入，也不会自动应用到用户的训练配置。',
-          en: 'Confirm that the model loads in Core, then prepare a deployment package or training checkpoint for its intended use. ONNX models with external weights need their companion files. GKG5 can include decks, replays, documentation and presets; these do not automatically become model inputs or modify a user’s training configuration.',
+          zh: '在 Core 中确认模型可以正常加载，将推理模型或训练检查点打包为 GKG4 或 GKG5。如果 ONNX 使用外置权重，需要同时提供对应文件。可将卡组、回放、说明和预设放入 GKG5；这些附件不会自动成为模型输入，也不会自动应用到用户的训练配置。',
+          en: 'Confirm that the model loads in Core, then package your model or checkpoint as GKG4 or GKG5. ONNX models with external weights need their companion files. GKG5 can include decks, replays, documentation and presets; these do not automatically become model inputs or modify a user’s training configuration.',
         },
       },
       {
-        title: { zh: '由你选择文件托管位置', en: 'Choose where to host your files' },
+        title: { zh: '独立更新词表和卡组', en: 'Release resources independently' },
         body: {
-          zh: '模型文件由发布者托管，GalateaYGO 收录说明和下载地址。首版自动审核支持公开 GitHub Release 中不超过 2 GiB 的 GKG 文件。提供指向固定版本标签的下载地址，不使用 latest。较大的包需要先拆分发布，其他托管来源暂未接入自动审核。',
-          en: 'Publishers host their files; GalateaYGO lists descriptions and download links. Automated review currently supports GKG files up to 2 GiB in public GitHub Releases. Use a fixed release tag rather than latest. Split larger packages first; other hosting sources are not yet supported by the review workflow.',
+          zh: '单独发布编号映射请选择 card_vocab.json，单副卡组选 YDK。要附带语义，在 Core 打包时取消所有模型，导出 GKG。它会包含词表和编译语义。需要让其他人维护时，可同时附上知识库、代码向量及索引。发布多副卡组请在无模型包中添加 YDK，按「卡组与卡组包」投稿。含权重的包走「模型包」。',
+          en: 'Use card_vocab.json for IDs alone and YDK for one deck. For semantic data, export a GKG in Core with no models selected. It includes the vocabulary and compiled tables. You may include the knowledge base, vectors and index together for maintenance. For a collection add YDK files and choose Decks & collections. Choose Model package if the file includes weights.',
+        },
+      },
+      {
+        title: { zh: '沿用分支或新建分支', en: 'Update an existing branch or create one' },
+        body: {
+          zh: '从详情页进入投稿，用本人的 GitHub 账号和原目录标识提交新版本。词表 JSON 需要追加新卡。语义包允许保留全部编号，只更新语义、源文件或附件。重新编号或修改容量时请另开分支。卡库、脚本与禁限表可填写版本号，方便使用者复现环境。',
+          en: 'Start from the resource page with the same GitHub account and directory ID. A new JSON vocabulary must append cards. A semantic GKG can update tables, sources or attachments while keeping the mapping. Create a new branch for changed IDs or capacity. Add database, script and banlist versions to help users reproduce your setup.',
+        },
+      },
+      {
+        title: { zh: '准备固定版本下载地址', en: 'Use a versioned download link' },
+        body: {
+          zh: '把文件放在自己的公开 GitHub Release，GalateaYGO 收录说明和下载地址。GKG 上限 2 GiB，词表 JSON 上限 16 MiB，YDK 上限 1 MiB。提供指向固定版本标签的下载地址，不使用 latest。较大的包需要先拆分发布，其他托管来源暂未接入自动审核。',
+          en: 'Host your files in a public GitHub Release. Limits are 2 GiB for GKG, 16 MiB for vocabulary JSON and 1 MiB for YDK. Use a fixed release tag and a new URL for each version.',
         },
       },
       {
@@ -124,8 +159,8 @@ export const guides: Guide[] = [
       {
         title: { zh: '生成投稿资料', en: 'Prepare submission information' },
         body: {
-          zh: '在发布页选择本地 GKG，网页会在后台读取清单并分块计算文件摘要，不上传或运行模型。多模型包可以选择主要展示的版本。填写介绍、许可证和下载地址后保存 JSON，复制到 GitHub 投稿表单并确认提交。管理员检查实际包体和来源，批准并合并后才会出现在目录。每次文件内容变化都新增发布记录，旧摘要的批准不能用于新文件。',
-          en: 'Choose a local GKG on the publishing page. A background reader reads its manifest and hashes the file without uploading or running it. Select the featured artifact, add your description, license and download links, then copy the saved JSON into the GitHub submission form. An administrator checks the downloaded package and its provenance; it is listed after approval and merging. Changed files require a new release and review.',
+          zh: '在发布页选择本地文件，网页会在后台读取并计算摘要，不上传或运行文件。按实际情况填写特化卡组、适用环境、DIY 卡及词表来源。多模型包可以选择主要展示的版本。填写介绍、许可证和下载地址后保存 JSON，复制到 GitHub 投稿表单并确认提交。管理员检查实际包体和来源，批准并合并后才会出现在目录。每次文件内容变化都新增发布记录，旧摘要的批准不能用于新文件。',
+          en: 'Choose a file on the publishing page. Your browser reads it locally and computes the digest. Add relevant decks, formats, custom card tags, license and versioned download links. Copy the saved JSON into the GitHub submission form. An administrator reviews the file before approving and merging the listing. Changed files require a new release and review.',
         },
       },
     ],
@@ -143,8 +178,8 @@ export const guides: Guide[] = [
       {
         title: { zh: 'V4 和 GKG5 说的是不同的事', en: 'V4 and GKG5 describe different things' },
         body: {
-          zh: '模型协议 V4 描述模型与框架之间的数据约定。GKG4 和 GKG5 是部署包容器版本；GKG5 增加了卡组、回放、说明和预设等附件能力。一个 GKG5 包仍然可以携带 V4 模型，它不代表网络已经升级成 V5。',
-          en: 'Model protocol V4 describes the data contract between a model and its framework. GKG4 and GKG5 are deployment container versions. GKG5 adds support for decks, replays, documentation and presets. A GKG5 package can still contain a V4 model; it does not mean the network has become V5.',
+          zh: '模型协议 V4 描述模型与框架之间的数据约定。GKG4 和 GKG5 是容器版本，两者都能只带资源，也能带 V4 模型。GKG5 还可以附带卡组、回放、说明和预设。',
+          en: 'Model protocol V4 describes the data contract between a model and its framework. GKG4 and GKG5 are container versions. Both can carry resources alone or include a V4 model. GKG5 adds decks, replays, documentation and presets.',
         },
       },
       {

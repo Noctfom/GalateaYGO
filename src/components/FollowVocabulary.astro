@@ -1,0 +1,75 @@
+---
+import { branchFeed,authorFeed,type Resource } from '../lib/resource-catalog';
+import { text as t,type Lang } from '../lib/catalog';
+const {resource,lang,detail=false,authorOnly=false}=Astro.props as {resource:Resource;lang:Lang;detail?:boolean;authorOnly?:boolean};
+const keys=[
+  [branchFeed(resource),t(lang,'关注分支','Follow branch'),t(lang,'已关注分支','Following branch'),t(lang,'分支订阅','Branch feed')],
+  [authorFeed(resource),t(lang,'关注作者的所有词表','Follow all by author'),t(lang,'已关注作者的所有词表','Following author'),t(lang,'作者订阅','Author feed')],
+];
+---
+<div class="follow" data-profile={authorOnly?true:undefined}>
+  {keys.slice(authorOnly?1:0,detail?2:1).map(([key,title,active,feed])=><div>
+    <button type="button" class="button button-small button-outline" data-follow={key} data-title={title} data-active={active} aria-pressed="false">{title}</button>
+    {detail&&<a href={'/feeds/'+key+'.xml'} class="text-link">{feed} · Atom ↗</a>}
+  </div>)}
+</div>
+<style>
+.follow{display:grid;gap:12px}.follow>div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.follow button{font-size:12px;min-height:34px;padding:7px 15px}
+.follow button[aria-pressed=true]{border-color:#cfbfdf;background:#f2ecfa;color:var(--purple-dark)}
+.follow .text-link{font-size:11px}
+</style>
+<script>
+  const key='galatea:vocab-subscriptions:1';
+  const buttons=[...document.querySelectorAll<HTMLButtonElement>('[data-follow]')];
+  const items=[...document.querySelectorAll<HTMLElement>('[data-vocab]')];
+  const tracked=(item:HTMLElement)=>['branch-'+item.dataset.vocab,'author-'+item.dataset.owner];
+  function read(){
+    try{
+      const data=JSON.parse(localStorage.getItem(key)??'null');
+      if(Array.isArray(data?.follows)&&data.seen&&typeof data.seen==='object'&&!Array.isArray(data.seen))return data;
+    }catch{}
+    return {follows:[],seen:{}};
+  }
+  function save(data:ReturnType<typeof read>){
+    try{localStorage.setItem(key,JSON.stringify(data));}
+    catch{window.dispatchEvent(new CustomEvent('galatea:toast',{detail:document.documentElement.lang==='zh-CN'?'当前浏览器无法保存关注':'Could not save subscriptions in this browser.'}));}
+  }
+  function refresh(){
+    const data=read();
+    buttons.forEach(button=>{
+      const active=data.follows.includes(button.dataset.follow);
+      button.setAttribute('aria-pressed',String(active));
+      button.textContent=(active?button.dataset.active:button.dataset.title)!;
+    });
+    items.forEach(item=>{
+      const following=tracked(item).some(name=>data.follows.includes(name));
+      item.dataset.following=String(following);
+      const badge=item.querySelector<HTMLElement>('[data-unread]');
+      if(badge)badge.hidden=!following||data.seen[item.dataset.vocab!]===item.dataset.latest;
+    });
+    window.dispatchEvent(new Event('galatea:following'));
+  }
+  function markSeen(){
+    const data=read();
+    const current=items.find(item=>item.dataset.detail!==undefined);
+    if(current&&new URLSearchParams(location.search).get('version')&&current.dataset.viewing!==new URLSearchParams(location.search).get('version'))return;
+    if(current && tracked(current).some(name=>data.follows.includes(name)) && current.dataset.latest===current.dataset.viewing){
+      data.seen[current.dataset.vocab!]=current.dataset.latest;save(data);
+    }
+  }
+  buttons.forEach(button=>button.addEventListener('click',()=>{
+    const data=read(),name=button.dataset.follow!;
+    if(data.follows.includes(name)) data.follows=data.follows.filter((value:string)=>value!==name);
+    else{
+      data.follows.push(name);
+      const item=button.closest<HTMLElement>('[data-vocab]')!;
+      if(!button.closest('[data-profile]'))data.seen[item.dataset.vocab!]=item.dataset.viewing??item.dataset.latest;
+    }
+    save(data);refresh();
+  }));
+  window.addEventListener('storage',refresh);
+  window.addEventListener('pageshow',refresh);
+  window.addEventListener('galatea:version',()=>{markSeen();refresh();});
+  markSeen();refresh();
+</script>

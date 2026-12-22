@@ -38,3 +38,14 @@ export async function fixture(value = manifest(), { extra = [], missing = [], zi
   return writer.close();
 }
 
+
+// 浏览器端检查清单和文件索引，数组内容由 Python 使用独立样本核验
+export async function bundle(version=4,options={}){
+  const data=Object.assign(manifest(version),{
+    model_artifacts:[],models_included:[],model_files_included:[],
+    includes_static_semantics:true,includes_card_vocab:true,includes_kb:false,includes_code_semantics:false,
+    includes_staples:false,includes_hash_mapping:false,
+  },options.overrides);
+  const extra=['card_vocab.json','semantic_lookup_v1.json','semantic_lookup_v1.npz',...(options.files??[])].map(name=>[name,'fixture']);
+  return fixture(data,{extra,missing:options.missing});
+}

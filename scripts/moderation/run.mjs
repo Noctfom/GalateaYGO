@@ -1,9 +1,10 @@
+import { inspectResource, releaseOf, downloadKind } from '../../src/lib/resources.mjs';
 import { readFileSync, writeFileSync, mkdirSync, appendFileSync, openAsBlob, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { inspectGkg } from '../../src/lib/gkg.mjs';
-import { authorize, parseSubmission, githubRelease, fingerprint, hashPattern, validateReport, reviewedRegistry } from './policy.mjs';
+import { resourceBaseline, authorize, parseSubmission, githubRelease, fingerprint, hashPattern, validateReport, reviewedRegistry } from './policy.mjs';
 import { downloadPackage } from './download.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
@@ -38,7 +39,7 @@ async function requestFromEvent() {
     expectedSha: inputs.package_sha256?.trim(), expectedDraft: inputs.draft_sha256?.trim(),
     reason: inputs.reason?.trim() ?? '',
   };
-  if (request.action !== 'scan' && !hashPattern.test(request.expectedSha ?? '')) throw new Error('批准或撤回必须填写完整包 SHA256');
+  if (request.action !== 'scan' && !hashPattern.test(request.expectedSha ?? '')) throw new Error('批准或撤回必须填写完整文件 SHA256');
   if (request.action === 'withdraw') {
     if (!request.reason || request.reason.length > 2000) throw new Error('撤回需要填写不超过 2000 字的原因');
     return request;
@@ -47,16 +48,17 @@ async function requestFromEvent() {
   const issue = await api(`/repos/${policy.repository}/issues/${inputs.issue}`);
   if (issue.pull_request || issue.state !== 'open') throw new Error('仅接受仍开放的投稿 Issue');
   const draft = parseSubmission(issue.body);
-  const release = draft.model.releases[0];
-  githubRelease(release.url, policy);
+  const release = releaseOf(draft);
+  githubRelease(release.url, policy, downloadKind(release.technical));
   request.issue = { number: issue.number, url: issue.html_url, author: { id: issue.user.id, login: issue.user.login } };
   request.draft = draft;
+  request.previous = resourceBaseline(request, read(join(root, 'registry/moderation-log.json')));
   if (request.action === 'publish' && (request.expectedSha !== release.sha256 || request.expectedDraft !== fingerprint(draft))) throw new Error('包或投稿在确认后发生变化，请重新检查');
   return request;
 }
 
 function summary(request, report) {
-  const lines = ['## GKG 审核', '', `操作: ${request.action}`, `包 SHA256: ${request.draft?.model.releases[0].sha256 ?? request.expectedSha}`];
+  const lines = ['## 模型与资源审核', '', `操作: ${request.action}`, `文件 SHA256: ${releaseOf(request.draft)?.sha256 ?? request.expectedSha}`];
   if (request.draft) lines.push(`投稿 SHA256: ${fingerprint(request.draft)}`);
   lines.push(`结果: ${report?.status ?? '待检查'}`, '', '完整报告见本次运行附件，检查通过不等于自动上架，也不证明模型没有训练投毒');
   appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n\n') + '\n');
@@ -75,13 +77,13 @@ async function propose(request, report, inspection) {
     tree: changes.map(([path, data]) => ({ path, mode: '100644', type: 'blob', content: JSON.stringify(data, null, 2) + '\n' })),
   });
   const branch = `review/${request.action}-${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`;
-  const title = `${request.action === 'publish' ? '收录' : '撤回'} GKG ${request.expectedSha.slice(0, 12)}`;
+  const title = `${request.action === 'publish' ? '收录' : '撤回'}社区文件 ${request.expectedSha.slice(0, 12)}`;
   const commit = await api(`${repo}/git/commits`, 'POST', { message: title, tree: tree.sha, parents: [localHead] });
   await api(`${repo}/git/refs`, 'POST', { ref: `refs/heads/${branch}`, sha: commit.sha });
   const pull = await api(`${repo}/pulls`, 'POST', {
     title, head: branch, base: 'main', body: [
       `由授权管理员 @${request.actor.login} 发起，合并后才进入正式目录`,
-      `包 SHA256: \`${request.expectedSha}\``,
+      `文件 SHA256: \`${request.expectedSha}\``,
       request.issue ? `投稿: ${request.issue.url}` : '撤回原因与原发布记录保存在 moderation-log.json',
       `审核记录: ${request.runUrl}`, '请核对作者授权、许可证、说明与附件内容；自动检查不代替这些判断',
     ].join('\n\n'),
@@ -102,10 +104,11 @@ try {
     summary(request);
   } else if (command === 'download') {
     const request = read(join(directory, 'request.json'));
-    await downloadPackage(request.draft.model.releases[0], policy, join(directory, 'package.gkg'));
+    await downloadPackage(releaseOf(request.draft), policy, join(directory, 'package.gkg'));
   } else if (command === 'inspect') {
     const request = read(join(directory, 'request.json'));
-    const inspection = await inspectGkg(await openAsBlob(join(directory, 'package.gkg')), { filename: request.draft.model.releases[0].technical.filename });
+    const inspect = request.draft.resource ? inspectResource : inspectGkg;
+    const inspection = await inspect(await openAsBlob(join(directory, 'package.gkg')), { filename: releaseOf(request.draft).technical.filename, resourceKind: request.draft.resource?.kind });
     write('/output/inspection.json', inspection);
   } else if (command === 'report') {
     const request = read(join(directory, 'request.json'));

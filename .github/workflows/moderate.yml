@@ -1,4 +1,4 @@
-name: Review model submission
+name: Review model or resource submission
 
 on:
   workflow_dispatch:
@@ -13,7 +13,7 @@ on:
         description: '投稿 Issue 编号，撤回时留空'
         type: string
       package_sha256:
-        description: '批准或撤回的完整包 SHA256，检查时留空'
+        description: '批准或撤回的完整文件 SHA256，检查时留空'
         type: string
       draft_sha256:
         description: '检查报告中的投稿 SHA256，批准时必填'

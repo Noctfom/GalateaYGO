@@ -23,7 +23,26 @@ function currentPackageTags(tags, format) {
 
 /** 新发布追加到既有项目，旧发布及维护者精选状态保持不变 */
 export function mergeSubmission(registry, draft) {
-  if (draft?.draftVersion !== 2 || draft?.status !== 'draft' || !draft.model) throw new Error('只接受发布页生成的第 2 版投稿草稿');
+  if (draft?.draftVersion === 3 && draft.status === 'draft' && draft.resource && !draft.model) {
+    const incoming = structuredClone(draft.resource);
+    if (incoming.releases?.length !== 1) throw new Error('需要单个资源发布版本');
+    const errors = validateRegistry({schemaVersion:1,models:[],resources:[incoming]});
+    if (errors.length) throw new Error(errors.join('\n'));
+    const result = structuredClone(registry);
+    const resources = result.resources ??= [];
+    const project = resources.find(item=>item.id===incoming.id);
+    if (project) {
+      if (project.kind !== incoming.kind || githubIdentity(project.author.github) !== githubIdentity(incoming.author.github)) throw new Error('资源类型或作者不符');
+      if (project.releases.some(item=>item.sha256===incoming.releases[0].sha256)) throw new Error('该资源已经收录');
+      if (project.releases.some(item=>item.url===incoming.releases[0].url)) throw new Error('新版本需要独立的固定下载地址，避免覆盖历史文件');
+      project.releases.unshift(incoming.releases[0]);
+      project.updatedAt = incoming.updatedAt;
+    } else resources.push(incoming);
+    const finalErrors = validateRegistry(result);
+    if (finalErrors.length) throw new Error(finalErrors.join('\n'));
+    return result;
+  }
+  if (draft?.resource || draft?.draftVersion !== 2 || draft?.status !== 'draft' || !draft.model) throw new Error('只接受发布页生成的第 2 版投稿草稿');
   const errors = validateRegistry({ schemaVersion: 1, models: [draft.model] });
   if (errors.length) throw new Error(errors.join('\n'));
   if (draft.model.releases.length !== 1 || !draft.model.releases[0].technical) throw new Error('投稿应包含一个带 GKG 技术信息的发布版本');
@@ -61,6 +80,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const draft = JSON.parse(readFileSync(input, 'utf8'));
     const next = mergeSubmission(registry, draft);
     writeFileSync(output, `${JSON.stringify(next, null, 2)}\n`, { flag: 'wx' });
-    console.log(`已生成待审查目录：${output}，共 ${next.models.length} 个项目`);
+    console.log(`已生成待审查目录：${output}，共 ${next.models.length} 个模型，${next.resources?.length ?? 0} 个资源`);
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }

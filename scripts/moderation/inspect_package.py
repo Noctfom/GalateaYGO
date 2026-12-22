@@ -183,7 +183,224 @@ def scan_text(path, limit, kind):
                     for line in text.splitlines()), 'YDK 含非卡密内容')
 
 
-def inspect_package(path, policy):
+def inspect_vocabulary(raw, previous=None, records=(), *, bundle=False):
+    value = unique_json(raw)
+    reserved = {'PAD': 0, 'UNK': 1, 'HIDDEN_HAND': 2, 'HIDDEN_SZONE': 3}
+    required = {'format_version', 'capacity', 'first_card_token_id', 'reserved_tokens', 'cards',
+                'card_count', 'vocabulary_sha256'}
+    require(isinstance(value, dict) and required <= value.keys() <= required | {'source_cdb_sha256'},
+            '词表字段与 Core 格式不符')
+    capacity, cards = value['capacity'], value['cards']
+    require(type(value['format_version']) is int and value['format_version'] == 1
+            and type(value['first_card_token_id']) is int and value['first_card_token_id'] == 10
+            and value['reserved_tokens'] == reserved and all(type(i) is int for i in value['reserved_tokens'].values())
+            and type(capacity) is int and 10 < capacity <= 2**53 - 1, '词表容量或保留编号无效')
+    require(isinstance(cards, dict) and cards and type(value['card_count']) is int
+            and value['card_count'] == len(cards) <= capacity - 10
+            and all(re.fullmatch(r'[1-9][0-9]*', code) and type(token) is int for code, token in cards.items())
+            and set(cards.values()) == set(range(10, 10 + len(cards))), '词表卡密或编号无效')
+    if value.get('source_cdb_sha256') is not None:
+        require(re.fullmatch(r'[a-f0-9]{64}', value['source_cdb_sha256']), '词表来源摘要无效')
+
+    def mapping_hash(mapping):
+        data = dict(format_version=1, capacity=capacity, first_card_token_id=10, reserved_tokens=reserved, cards=mapping)
+        return hashlib.sha256(json.dumps(data, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+    digest = mapping_hash(cards)
+    require(digest == value['vocabulary_sha256'], '词表映射摘要不符')
+    facts = {'cardVocabHash': digest, 'capacity': capacity, 'cardCount': len(cards)}
+    if value.get('source_cdb_sha256'):
+        facts['sourceDatabaseSha256'] = value['source_cdb_sha256']
+    # 同一个包可以含有多个不同时点的权重，逐个核对其训练词表前缀
+    checked = {len(cards): digest}
+    for record in records:
+        count = record.get('card_vocab_card_count')
+        require(type(count) is int and 0 <= count <= len(cards)
+                and record.get('card_vocab_size') == capacity, '模型词表容量或卡牌数不符')
+        if count not in checked:
+            checked[count] = mapping_hash({code: token for code, token in cards.items() if token < 10 + count})
+        require(record.get('card_vocab_hash') == checked[count], '模型训练词表与包内编号前缀不符')
+    if previous:
+        # 只按旧编号截取新词表，确保新增卡密插在文件中间也不会改变旧映射
+        count = previous['cardCount']
+        prefix = mapping_hash({code: token for code, token in cards.items() if token < 10 + count})
+        require(capacity == previous['capacity'] and (count < len(cards) or (bundle and count == len(cards)))
+                and prefix == previous['cardVocabHash'], '既有卡密或编号已改变，请使用新的词表分支')
+        facts['prefixHash'] = prefix
+    return facts
+
+
+def inspect_deck(raw):
+    text = raw.decode('utf-8-sig')
+    require(not re.search(r'[\x00-\x08\x0b\x0c\x0e-\x1f]', text), 'YDK 含控制字符')
+    sections = ('#main', '#extra', '!side')
+    counts = dict(main=0, extra=0, side=0)
+    index = -1
+    for line in re.split(r'\r\n?|\n', text):
+        line = line.strip()
+        if line in sections:
+            current = sections.index(line)
+            require(current > index and (index >= 0 or current == 0), 'YDK 分区顺序无效')
+            index = current
+        elif line and not line.startswith('#'):
+            require(index >= 0 and re.fullmatch(r'[1-9][0-9]{0,9}', line) and int(line) <= 4294967295, 'YDK 卡密无效')
+            counts[sections[index][1:]] += 1
+    require(counts['main'] > 0, 'YDK 主卡组为空')
+    return counts
+
+
+def inspect_standalone(path, request):
+    resource = request['draft']['resource']
+    kind = resource['kind']
+    name = safe_name(resource['releases'][0]['technical']['filename'])
+    require(kind in ('vocabulary', 'deck') and '/' not in name
+            and name.lower().endswith('.json' if kind == 'vocabulary' else '.ydk'), '文件类型不符')
+    with path.open('rb') as stream:
+        raw = read_limited(stream, (16 if kind == 'vocabulary' else 1) * 1024**2)
+    facts = inspect_vocabulary(raw, request.get('previous')) if kind == 'vocabulary' else inspect_deck(raw)
+    sha = hashlib.sha256(raw).hexdigest()
+    return {'schemaVersion': 1, 'status': 'passed', 'sha256': sha, 'sizeBytes': len(raw),
+            'kind': kind, 'facts': facts, 'files': [{'path': name, 'sizeBytes': len(raw), 'sha256': sha}]}
+
+
+def semantic_digest(catalog, arrays, cards):
+    """按 Core 的实际槽位向量计算语义身份，兼容旧表未标注卡片编码的格式"""
+    import numpy as np
+    limit = len(cards) + 10
+    mapping = {int(code): token for code, token in cards.items()}
+    header = dict(format_version=1, card_count=len(cards), card_mapping=mapping, effect_slots=8,
+                  code_dimension=arrays['code_dictionary'].shape[1],
+                  public_hint_binding_format=catalog['public_hint_binding_format'])
+    if 'card_feature_encoding' in catalog:
+        header['card_feature_encoding'] = catalog['card_feature_encoding']
+    hints = catalog['public_hint_bindings']
+    require(isinstance(hints, list) and len(hints) <= 200000 and all(
+        isinstance(row, list) and len(row) == 4 and all(type(x) is int for x in row)
+        and 0 < row[0] <= 0xffffffff and 0 < row[1] <= 0x7fffffff and 0 <= row[2] < 8
+        and row[3] in (1, 2) for row in hints) and len({r[0] for r in hints}) == len(hints), '提示绑定无效')
+    header['public_hint_bindings'] = sorted(row for row in hints if row[1] in mapping)
+    for name, lower, maximum in [('category', 1, 4000), ('requirement', 0, 128)]:
+        labels = catalog[name+'_to_index']
+        require(isinstance(labels, dict) and all(k and type(i) is int and 0 <= i < maximum for k, i in labels.items())
+                and len(set(labels.values())) == len(labels), '语义分类编号无效')
+        used = {int(i) for i in np.unique(arrays[name][:limit]) if i >= lower}
+        header[name+'_labels'] = {key: index for key, index in labels.items() if index in used}
+    digest = hashlib.sha256(json.dumps(header, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode())
+    for name in ('category', 'requirement', 'setcode', 'number', 'reference', 'race', 'attribute'):
+        digest.update(arrays[name].dtype.str.encode('ascii'))
+        digest.update(arrays[name][:limit].tobytes(order='C'))
+    digest.update(arrays['effect_mask'][:limit].tobytes(order='C'))
+    for start in range(0, limit, 64):
+        indices = arrays['code_index'][start:min(start+64, limit)]
+        digest.update(arrays['code_dictionary'][indices].tobytes(order='C'))
+    return digest.hexdigest()
+
+
+def inspect_sources(root, rows, catalog, arrays, cards):
+    import numpy as np
+    index = unique_json((root/'code_embeddings_idx.json').read_bytes())
+    dictionary = arrays['code_dictionary']
+    require(isinstance(index, dict) and len(index) == len(dictionary)-1
+            and all(type(i) is int for i in index.values()) and sorted(index.values()) == list(range(len(index))),
+            '语义源索引与向量行数不符')
+    # Core 源文件中的槽位从 1 开始，向量索引从 0 开始，编译表另保留一行空向量
+    expected = np.zeros_like(arrays['code_index'])
+    keys = set()
+    knowledge = unique_json((root/'knowledge_base.json').read_bytes())
+    for code, card in knowledge.items():
+        require(code.isdigit() and isinstance(card, dict) and isinstance(card.get('effects', []), list), '知识库卡片结构无效')
+        for pos, effect in enumerate(card.get('effects', []), 1):
+            raw = effect.get('slot', pos)
+            require(type(raw) in (str, int) and int(raw) >= 1, '知识库效果槽无效')
+            slot = int(raw)-1
+            if slot >= 8:
+                continue
+            key = f'{code}_{slot}'
+            require(key in index and key not in keys, '知识库效果槽与向量索引不符')
+            keys.add(key)
+            if code in cards:
+                expected[cards[code], slot] = index[key]+1
+    require(keys == index.keys() and np.array_equal(expected, arrays['code_index']), '源索引和编译效果槽不一致')
+    del knowledge
+    vectors = np.load(root/'code_embeddings.npy', mmap_mode='r', allow_pickle=False)
+    try:
+        require(vectors.dtype.str in ('<f2','<f4') and vectors.shape == dictionary[1:].shape, '代码向量维度不符')
+        for start in range(0, len(vectors), 4096):
+            require(np.array_equal(vectors[start:start+4096], dictionary[1+start:1+start+4096]), '源代码向量和编译表不一致')
+    finally:
+        vectors._mmap.close()
+    if 'code_embeddings_meta.json' in rows:
+        meta = unique_json((root/'code_embeddings_meta.json').read_bytes())
+        require(meta['rows'].keys() == keys and all(meta['files'][name] == rows[name]['sha256']
+                for name in ('code_embeddings.npy','code_embeddings_idx.json')), '代码向量生成清单与源文件不符')
+        contract = catalog.get('code_encoder_contract')
+        require(not contract or all(meta[key] == contract[key] for key in ('encoder','policy')), '代码编码器声明不一致')
+
+
+def inspect_semantics(root, manifest, files):
+    import numpy as np
+    rows = {row['path']: row for row in files}
+    name = 'semantic_lookup_v1.npz'
+    table = rows[name]
+    require(rows['semantic_lookup_v1.json']['sizeBytes'] <= 16*1024**2 and table['sizeBytes'] <= 1024**3,
+            '编译语义表或目录过大')
+    catalog = unique_json((root/'semantic_lookup_v1.json').read_bytes())
+    require(catalog.get('table_file') == name and catalog.get('table_size') == table['sizeBytes']
+            and catalog.get('table_sha256') == table['sha256'], '编译语义表大小或文件摘要不符')
+    require(catalog['format_version'] == manifest['semantic_lookup_format_version'] == 1
+            and catalog.get('public_hint_binding_format') == 1 and catalog.get('card_feature_encoding', 2) == 2
+            and catalog['semantic_lookup_card_count'] == manifest['card_vocab_card_count']
+            and all(catalog[key] == manifest[key] for key in ('card_vocab_hash', 'card_vocab_size',
+                'card_vocab_card_count', 'semantic_lookup_hash','semantic_lookup_card_count')), '语义目录、词表与清单不符')
+    source = {'knowledge_base.json', 'code_embeddings.npy', 'code_embeddings_idx.json'}
+    has_source = source <= rows.keys()
+    require(not source.intersection(rows) or has_source, '知识库、代码向量和索引必须一起提供')
+    require(has_source or not {'code_embeddings_meta.json','hash_mapping_report.json'}.intersection(rows), '缺少配套语义源文件')
+    flags = dict(includes_kb=has_source, includes_code_semantics=has_source,
+                 includes_staples='meta_staples.json' in rows, includes_hash_mapping='hash_mapping_report.json' in rows,
+                 includes_card_vocab=True, includes_static_semantics=True)
+    require(all(manifest.get(key) is value for key, value in flags.items()), '语义和资产声明不符')
+    if has_source:
+        if 'code_embeddings_meta.json' in rows:
+            source.add('code_embeddings_meta.json')
+        sources = catalog['source_files']
+        require(set(sources) == source and all(sources[key]['size'] == rows[key]['sizeBytes']
+                and sources[key]['sha256'] == rows[key]['sha256'] for key in source), '语义源与编译目录摘要不符')
+    n = manifest['card_vocab_size']
+    specs = {'category': ('<i2', 8), 'requirement': ('|i1', 16),
+             'setcode': ('<i4' if 'card_feature_encoding' in catalog else '<i2', 4),
+             'number': ('<f2', 4), 'reference': ('<i4', 4), 'race': ('<i2', 4), 'attribute': ('<i2', 4),
+             'code_index': ('<i4', 0), 'effect_mask': ('|b1', 0)}
+    expected = set(specs) | {'code_dictionary'}
+    # 所有内层数组已逐项检查头部、展开大小与类型，再按 Core 的固定形状读取
+    with zipfile.ZipFile(root/name) as container:
+        require(all(item.compress_type == zipfile.ZIP_STORED for item in container.infolist()), '语义内层数组须为存储模式')
+    with np.load(root/name, allow_pickle=False) as archive:
+        require(set(archive.files) == set(catalog['arrays']) == expected, '语义表成员不完整')
+        arrays = {key: archive[key] for key in expected}
+    for key, array in arrays.items():
+        row = catalog['arrays'][key]
+        require(array.dtype.str == row['dtype'] and list(array.shape) == row['shape'], '语义数组与目录不符')
+        if key in specs:
+            dtype, width = specs[key]
+            require(array.dtype.str == dtype and array.shape == ((n, 8, width) if width else (n, 8)), '语义数组结构不符')
+    dictionary = arrays['code_dictionary']
+    require(dictionary.dtype.str == '<f4' and dictionary.ndim == 2 and 1 <= dictionary.shape[0] <= n*8+1
+            and 1 <= dictionary.shape[1] <= 512 and np.isfinite(dictionary).all()
+            and np.isfinite(arrays['number']).all(), '语义向量无效')
+    for key, low, high in [('code_index', 0, len(dictionary)), ('reference', 0, n),
+                            ('category', 0, 4000), ('requirement', -1, 128)]:
+        require(low <= arrays[key].min() and arrays[key].max() < high, '语义索引越界')
+    vocabulary = unique_json((root/'card_vocab.json').read_bytes())
+    if has_source:
+        inspect_sources(root, rows, catalog, arrays, vocabulary['cards'])
+    digest = semantic_digest(catalog, arrays, vocabulary['cards'])
+    require(digest == manifest['semantic_lookup_hash'], '实际语义向量与语义摘要不符')
+    return dict(semanticLookupHash=digest, sources=has_source, featureEncoding=catalog.get('card_feature_encoding'),
+                codeDimension=dictionary.shape[1], codeRows=len(dictionary)-1)
+
+
+def inspect_package(path, policy, request=None):
     limits = policy['limits']
     require(path.stat().st_size <= limits['packageBytes'], '包体超过自动审核上限')
     with path.open('rb') as stream:
@@ -196,8 +413,14 @@ def inspect_package(path, policy):
         with archive.open('manifest.json') as stream:
             manifest = unique_json(read_limited(stream, limits['manifestBytes']))
         require(manifest.get('package_format_version') in (4, 5) and manifest.get('model_protocol_version') == 4, '仅支持 V4 协议的 GKG4/5')
-        records = manifest.get('model_artifacts', [])
-        require(isinstance(records, list) and records, '缺少模型制品清单')
+        records = manifest.get('model_artifacts')
+        require(isinstance(records, list) and len(records) <= 256, '缺少模型制品清单')
+        resource = request and request['draft'].get('resource')
+        if request:
+            require(bool(resource) == (not records), '包内权重与投稿分类不符')
+        if not records:
+            require(manifest.get('models_included') == [] and manifest.get('model_files_included') == [],
+                    '资源包不能含权重或模型侧文件')
         model_files = set()
         for record in records:
             require(record.get('format') in ('onnx', 'pytorch_checkpoint'), '未知模型格式')
@@ -226,6 +449,10 @@ def inspect_package(path, policy):
             require(category in policy['attachments'] and name == f"content/{category}/{row['relative_path']}", '附件分类与路径不符')
             require(name not in content and any(name.lower().endswith(ext) for ext in policy['attachments'][category]), '附件类型未获准或存在重复声明')
             content[name] = row
+        decks = sum(row['category'] == 'decks' for row in content.values())
+        branch = resource['kind'] if resource else 'vocabulary'
+        if not records:
+            require(branch == 'vocabulary' or (branch == 'deck' and decks), '卡组资源包至少需要一份卡组')
         required = model_files | set(content) | {'manifest.json', 'card_vocab.json', 'semantic_lookup_v1.npz', 'semantic_lookup_v1.json'}
         require(required <= names and names <= required | ROOT_FILES, '包体缺失必要文件或夹带未声明文件')
         files = []
@@ -245,7 +472,20 @@ def inspect_package(path, policy):
             if name in content:
                 require(content[name]['size'] == size and content[name]['sha256'] == value, '附件摘要与清单不符')
             kind = Path(name).suffix.lower()
-            if kind == '.json':
+            if name == 'card_vocab.json':
+                with target.open('rb') as stream:
+                    vocab = inspect_vocabulary(read_limited(stream, 16 * 1024**2),
+                                               request.get('previous') if resource else None, records, bundle=True)
+                require(vocab['cardVocabHash'] == manifest.get('card_vocab_hash')
+                        and vocab['capacity'] == manifest.get('card_vocab_size')
+                        and vocab['cardCount'] == manifest.get('card_vocab_card_count'), 'GKG 内词表与清单不符')
+            elif name in content and content[name]['category'] == 'decks':
+                require(size <= 1024**2, '卡组超过 1 MiB')
+                inspect_deck(target.read_bytes())
+            elif name == 'knowledge_base.json':
+                # 与效果槽和源索引一起解析，避免重复加载大知识库
+                require(size <= limits['jsonBytes'], '知识库过大')
+            elif kind == '.json':
                 limit = limits['manifestBytes'] if name == 'manifest.json' else limits['jsonBytes'] if name in ROOT_FILES else limits['textBytes']
                 scan_text(target, limit, kind)
             elif kind == '.npy':
@@ -276,6 +516,7 @@ def inspect_package(path, policy):
                 else:
                     scan_text(target, limits['textBytes'], kind)
             files.append({'path': name, 'sizeBytes': size, 'sha256': value})
+        semantics = inspect_semantics(root, manifest, files)
         for record in records:
             target = root / record['primary']
             if record['format'] == 'onnx':
@@ -283,7 +524,12 @@ def inspect_package(path, policy):
             else:
                 scan_pth(target, limits)
     return {'schemaVersion': 1, 'status': 'passed', 'sha256': sha, 'sizeBytes': path.stat().st_size,
-            'checks': ['zip-inventory-crc', 'member-hashes', 'attachment-types', 'numpy-no-objects', 'onnx-static', 'pth-pickle-static'],
+            'checks': ['zip-inventory-crc', 'member-hashes', 'vocabulary-mapping', 'semantic-lookup', 'attachment-types', 'numpy-no-objects']
+                      + (['semantic-sources'] if semantics['sources'] else [])
+                      + (['onnx-static'] if any(row['format']=='onnx' for row in records) else [])
+                      + (['pth-pickle-static'] if any(row['format']=='pytorch_checkpoint' for row in records) else []),
+            'facts': {**vocab, **semantics, 'deckCount': decks},
+            **({'kind': branch} if not records else {}),
             'files': files, 'limitations': ['No model execution or gameplay evaluation', 'No guarantee against training-data poisoning or unknown parser vulnerabilities']}
 
 
@@ -292,9 +538,14 @@ if __name__ == '__main__':
     parser.add_argument('package')
     parser.add_argument('policy')
     parser.add_argument('output')
+    parser.add_argument('--request')
     args = parser.parse_args()
     try:
-        report = inspect_package(Path(args.package), unique_json(Path(args.policy).read_bytes()))
+        request = unique_json(Path(args.request).read_bytes()) if args.request else None
+        if request and 'resource' in request['draft'] and not request['draft']['resource']['releases'][0]['technical'].get('packageFormat'):
+            report = inspect_standalone(Path(args.package), request)
+        else:
+            report = inspect_package(Path(args.package), unique_json(Path(args.policy).read_bytes()), request)
     except Exception as error:
         report = {'schemaVersion': 1, 'status': 'blocked', 'error': str(error)}
     Path(args.output).write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding='utf-8')

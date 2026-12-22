@@ -1,6 +1,7 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import Icon from '../../components/Icon.astro';
+import {authors} from '../../lib/resource-catalog';
 import { community } from '../../lib/community';
 import { text as t, path, type Lang } from '../../lib/catalog';
 
@@ -10,7 +11,7 @@ export function getStaticPaths() {
 
 const lang = Astro.params.lang as Lang;
 const entries = [
-  { icon: 'cube', title: t(lang, '分享你的模型', 'Share your model'), description: t(lang, '整理训练成果、版本信息和使用说明，让更多人了解你的模型', 'Prepare your model’s release information and usage notes for others to explore.'), action: t(lang, '准备发布资料', 'Prepare a submission'), href: path(lang, 'publish'), external: false },
+  { icon: 'cube', title: t(lang, '发布模型与资源', 'Share models and resources'), description: t(lang, '发布模型包、独立词表或卡组，向使用者介绍适用环境和版本变化', 'Share a model package, vocabulary or deck with its format and release notes.'), action: t(lang, '准备发布资料', 'Prepare a submission'), href: path(lang, 'publish'), external: false },
   { icon: 'book', title: t(lang, '从文档找到答案', 'Find your starting point'), description: t(lang, '了解模型选择、文件格式和本地使用方式，按自己的节奏开始', 'Learn about model selection, file formats and local usage at your own pace.'), action: t(lang, '阅读使用指南', 'Read the guides'), href: path(lang, 'docs'), external: false },
   { icon: 'code', title: t(lang, '反馈 Core 问题', 'Report a Core issue'), description: t(lang, '遇到训练、部署或框架运行问题？带上版本和复现信息，到项目仓库反馈', 'For training, deployment or framework issues, include the version and reproduction details in the project repository.'), action: t(lang, '前往 GitHub Issues', 'Open GitHub Issues'), href: 'https://github.com/Noctfom/Galatea-Core/issues', external: true },
 ];
@@ -37,6 +38,10 @@ if (community.repositoryUrl) entries[2] = {
       </section>)}
     </div>
 
+    <section class="developers">
+      <h2>{t(lang,'近期发布的开发者','Active developers')}</h2>
+      <div>{authors.slice(0,12).map(author=><a class="text-link" href={path(lang,'authors/'+author.key)}>@{author.login} <Icon name="arrow" size={14}/></a>)}</div>
+    </section>
     <section class="contact-panel" aria-labelledby="contact-title">
       <div><span class="eyebrow">GALATEA</span><h2 id="contact-title">{t(lang, '项目与联系', 'Projects & contact')}</h2></div>
       <div class="project-links">
@@ -64,6 +69,7 @@ if (community.repositoryUrl) entries[2] = {
 </Layout>
 
 <style>
+  .developers{margin-top:26px}.developers h2{font-size:18px;font-weight:550}.developers div{display:flex;flex-wrap:wrap;gap:16px;margin-top:14px;overflow-wrap:anywhere}.developers a{min-width:0}
   .contact-panel{margin-top:32px;padding:28px 30px;border:1px solid #e5deed;border-radius:12px;background:#fffdf9}
   .contact-panel h2{font-size:21px;margin:8px 0 22px}.project-links{display:grid;grid-template-columns:1fr 1fr;gap:18px}
   .project-links>a{display:flex;align-items:center;gap:14px;padding:18px;border:1px solid #e5deed;border-radius:8px;color:#4d3c60}

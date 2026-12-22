@@ -14,3 +14,10 @@
 @media(min-width:761px) and (max-width:960px){.header-inner{gap:14px}.header-actions,.main-nav{gap:15px}.main-nav a{white-space:nowrap}.footer-links{flex-wrap:wrap;justify-content:flex-end;max-width:58%}.brand{font-size:21px}.brand small{letter-spacing:1.6px}.publish-nav{padding-inline:12px}}
 @media(max-width:380px){.main-nav{font-size:11px}.header-actions{gap:12px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important;animation:none!important}}
+
+@media(min-width:761px) and (max-width:930px){.main-nav{gap:12px;font-size:12px}.header-inner{gap:10px}.header-actions{gap:10px}.brand{font-size:19px}.brand small{letter-spacing:1px}.publish-nav{padding-inline:10px}}
+@media(max-width:400px){.main-nav{font-size:10.5px}.header-inner .header-actions{gap:9px}.header-inner .brand{font-size:18px}}
+@media(max-width:355px){.main-nav{font-size:9px}.header-inner .brand small{letter-spacing:1px}.header-inner .brand-mark{display:none}}
+.tag,.card-body h3,.detail-prose,.release-history,.model-title-row h1{overflow-wrap:anywhere}
+.tag-row .tag{font-size:11px;color:#685d72}
+@media(max-width:375px){.filter-tabs{gap:14px}}
